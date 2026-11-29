@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Tes Stasiun - Bangun</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
+canvas#kanvas{position:fixed;inset:0;display:block;touch-action:none}
+#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:rgba(0,0,0,0.65)}
+button{font:14px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;min-width:56px;border-radius:4px;cursor:pointer}
+button.aktif{background:rgba(253,224,71,0.35)}
+#refPanel{position:fixed;top:0;left:0;right:0;max-height:55%;overflow:auto;background:rgba(7,8,13,0.96);border-bottom:2px solid #fde68a;padding:8px;display:none}
+#refPanel.tampil{display:block}
+#refPanel p{margin:0 0 8px 0;font-size:12px;line-height:1.4}
+#refBaris{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
+#refBaris figure{margin:0;flex:0 0 auto;text-align:center;font-size:12px}
+#refBaris canvas{display:block;border:1px solid #fde68a}
+</style>
+</head>
+<body>
+<canvas id="kanvas"></canvas>
+
+<div id="refPanel">
+  <p>Referensi tiga sisi. Satu kotak kecil = 1 sel (16 px asli). Gambar 1024 px = 64 sel per sisi.</p>
+  <div id="refBaris"></div>
+</div>
+
+<div id="bilah"></div>
+
+<script>
+// ==========================================
+// 1. KONFIGURASI
+// ==========================================
+const C = 16;                       // 1 sel = 16 x 16 px
+const SETENGAH = 200;               // area bangun 400 x 400 sel: indeks -200 s/d 199
+const MIN_IJ = -SETENGAH, MAKS_IJ = SETENGAH - 1;
+const ZOOM_MIN = 0.25, ZOOM_MAKS = 4, ZOOM_LANGKAH = 1.25;
+const REF_UKURAN = 384;             // 384 px / 64 sel = 6 px per sel di referensi
+
+const NAMA_ALAT = { geser: 'Geser', sel: 'Sel', hapus: 'Hapus' };
+const REF = [
+    { nama: 'Tegak', file: 'sisitegak-1024x1024px.png' },
+    { nama: 'Tidur', file: 'sisitidur-1024x1024px.png' },
+    { nama: 'Sudut', file: 'sisisudut-1024x1024px.png' }
+];
+
+// ==========================================
+// 2. STATUS
+// ==========================================
+const kamera = { x: 0, y: 0, skala: 1.5 };  // skala = px layar per px dunia
+const sel = new Map();                       // kunci "i,j" -> { i, j }
+let alat = 'geser';
+let refTampil = false;
+const ptrs = new Map();                      // pointerId -> { x, y, sx, sy, moved }
+let mencat = false;
+let terakhirSel = null;
+let kursor = null;
+let pinch = null;
+let bbox = null, bboxKotor = true;
+
+const kunci = (i, j) => i + ',' + j;
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+// ==========================================
+// 3. KANVAS DAN KOORDINAT
+// ==========================================
+const kanvas = document.getElementById('kanvas');
+const ctx = kanvas.getContext('2d');
+
+function ukuranUlang() {
+    kanvas.width = window.innerWidth;
+    kanvas.height = window.innerHeight;
+    ctx.imageSmoothingEnabled = false;
+}
+window.addEventListener('resize', ukuranUlang);
+ukuranUlang();
+
+function toSX(x) { return (x - kamera.x) * kamera.skala + kanvas.width / 2; }
+function toSY(y) { return (y - kamera.y) * kamera.skala + kanvas.height / 2; }
+function dariSX(sx) { return (sx - kanvas.width / 2) / kamera.skala + kamera.x; }
+function dariSY(sy) { return (sy - kanvas.height / 2) / kamera.skala + kamera.y; }
+
+function posisi(e) {
+    const r = kanvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function selDariLayar(sx, sy) {
+    return { i: Math.floor(dariSX(sx) / C), j: Math.floor(dariSY(sy) / C) };
+}
+function dalamBatas(i, j) {
+    return i >= MIN_IJ && i <= MAKS_IJ && j >= MIN_IJ && j <= MAKS_IJ;
+}
+
+// ==========================================
+// 4. LOGIKA BANGUN
+// ==========================================
+function pasang(i, j) {
+    if (!dalamBatas(i, j)) return;
+    const k = kunci(i, j);
+    if (!sel.has(k)) { sel.set(k, { i, j }); bboxKotor = true; }
+}
+function lepasSel(i, j) {
+    if (sel.delete(kunci(i, j))) bboxKotor = true;
+}
+function sapu(i, j, pasangMode) {
+    if (pasangMode) pasang(i, j); else lepasSel(i, j);
+}
+// Garis antar sel supaya gerakan cepat tidak meninggalkan celah
+function sapuGaris(a, b, pasangMode) {
+    let x0 = a.i, y0 = a.j;
+    const x1 = b.i, y1 = b.j;
+    const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    while (true) {
+        sapu(x0, y0, pasangMode);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+function hitungBbox() {
+    if (!bboxKotor) return bbox;
+    if (sel.size === 0) {
+        bbox = null;
+    } else {
+        let minI = Infinity, minJ = Infinity, maksI = -Infinity, maksJ = -Infinity;
+        for (const c of sel.values()) {
+            if (c.i < minI) minI = c.i;
+            if (c.j < minJ) minJ = c.j;
+            if (c.i > maksI) maksI = c.i;
+            if (c.j > maksJ) maksJ = c.j;
+        }
+        bbox = { w: maksI - minI + 1, h: maksJ - minJ + 1 };
+    }
+    bboxKotor = false;
+    return bbox;
+}
+function kosongkan() {
+    if (sel.size === 0) return;
+    if (confirm('Hapus semua sel?')) { sel.clear(); bboxKotor = true; }
+}
+
+// ==========================================
+// 5. REFERENSI TIGA SISI
+// ==========================================
+const refBaris = document.getElementById('refBaris');
+REF.forEach(r => {
+    const fig = document.createElement('figure');
+    const cv = document.createElement('canvas');
+    cv.width = REF_UKURAN; cv.height = REF_UKURAN;
+    const cap = document.createElement('figcaption');
+    cap.textContent = r.nama;
+    fig.append(cv, cap);
+    refBaris.appendChild(fig);
+    r.canvas = cv;
+
+    const img = new Image();
+    img.onload = () => gambarRef(r, img);
+    img.onerror = () => {
+        const g = cv.getContext('2d');
+        g.fillStyle = '#07080d';
+        g.fillRect(0, 0, REF_UKURAN, REF_UKURAN);
+        g.fillStyle = '#fca5a5';
+        g.font = '12px monospace';
+        g.fillText('File tidak ditemukan:', 8, 20);
+        g.fillText(r.file, 8, 38);
+    };
+    img.src = r.file;
+});
+
+function gambarRef(r, img) {
+    const g = r.canvas.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.clearRect(0, 0, REF_UKURAN, REF_UKURAN);
+    g.drawImage(img, 0, 0, REF_UKURAN, REF_UKURAN);
+    const langkah = REF_UKURAN / 64;   // 1 sel
+    g.strokeStyle = 'rgba(253,224,71,0.35)';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (let k = 0; k <= 64; k++) {
+        const p = Math.round(k * langkah) + 0.5;
+        g.moveTo(p, 0); g.lineTo(p, REF_UKURAN);
+        g.moveTo(0, p); g.lineTo(REF_UKURAN, p);
+    }
+    g.stroke();
+}
+
+// ==========================================
+// 6. GAMBAR
+// ==========================================
+function gambarKisi(iKiri, iKanan, jAtas, jBawah) {
+    if (kamera.skala * C < 4) return;
+    ctx.strokeStyle = 'rgba(120,130,160,0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = Math.max(MIN_IJ, iKiri); i <= Math.min(MAKS_IJ + 1, iKanan + 1); i++) {
+        const x = Math.round(toSX(i * C)) + 0.5;
+        ctx.moveTo(x, 0); ctx.lineTo(x, kanvas.height);
+    }
+    for (let j = Math.max(MIN_IJ, jAtas); j <= Math.min(MAKS_IJ + 1, jBawah + 1); j++) {
+        const y = Math.round(toSY(j * C)) + 0.5;
+        ctx.moveTo(0, y); ctx.lineTo(kanvas.width, y);
+    }
+    ctx.stroke();
+}
+
+function gambarBatas() {
+    const s = kamera.skala;
+    const x = toSX(MIN_IJ * C), y = toSY(MIN_IJ * C);
+    const w = (MAKS_IJ + 1 - MIN_IJ) * C * s;
+    ctx.strokeStyle = 'rgba(253,224,71,0.6)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(x, y, w, w);
+    ctx.setLineDash([]);
+}
+
+function gambarSel(iKiri, iKanan, jAtas, jBawah) {
+    const ukuran = C * kamera.skala;
+    ctx.fillStyle = '#cbd5e1';
+    for (const c of sel.values()) {
+        if (c.i < iKiri || c.i > iKanan || c.j < jAtas || c.j > jBawah) continue;
+        ctx.fillRect(toSX(c.i * C), toSY(c.j * C), ukuran + 0.5, ukuran + 0.5);
+    }
+}
+
+function gambarInfo() {
+    const b = hitungBbox();
+    const baris = [
+        `Alat: ${NAMA_ALAT[alat]}`,
+        `Sel terpasang: ${sel.size}`,
+        `Ukuran terpakai: ${b ? b.w + ' x ' + b.h : '-'} sel`,
+        `Batas bangun: 400 x 400 sel (1 sel = 16 x 16 px)`,
+        `Kursor: ${kursor ? kursor.i + ', ' + kursor.j : '-'}`,
+        `Zoom: ${kamera.skala.toFixed(2)}`
+    ];
+    ctx.save();
+    ctx.font = '13px monospace';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    let lebar = 0;
+    for (const t of baris) lebar = Math.max(lebar, ctx.measureText(t).width);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(6, 6, lebar + 12, baris.length * 17 + 8);
+    ctx.fillStyle = '#fde68a';
+    baris.forEach((t, k) => ctx.fillText(t, 12, 10 + k * 17));
+    ctx.restore();
+}
+
+function gambar() {
+    ctx.fillStyle = '#07080d';
+    ctx.fillRect(0, 0, kanvas.width, kanvas.height);
+
+    const iKiri = Math.floor(dariSX(0) / C);
+    const iKanan = Math.floor(dariSX(kanvas.width) / C);
+    const jAtas = Math.floor(dariSY(0) / C);
+    const jBawah = Math.floor(dariSY(kanvas.height) / C);
+
+    gambarKisi(iKiri, iKanan, jAtas, jBawah);
+    gambarBatas();
+    gambarSel(iKiri, iKanan, jAtas, jBawah);
+    gambarInfo();
+}
+
+function loop() {
+    gambar();
+    requestAnimationFrame(loop);
+}
+
+// ==========================================
+// 7. INPUT
+// ==========================================
+function jarakDuaPtr() {
+    const [a, b] = [...ptrs.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+kanvas.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    kanvas.setPointerCapture(e.pointerId);
+    const p = posisi(e);
+    ptrs.set(e.pointerId, { x: p.x, y: p.y, sx: p.x, sy: p.y, moved: false });
+    kursor = selDariLayar(p.x, p.y);
+
+    if (ptrs.size === 2) {
+        pinch = { jarak: jarakDuaPtr(), skala: kamera.skala };
+        mencat = false;
+        return;
+    }
+    if (ptrs.size > 1) return;
+
+    if (alat === 'sel' || alat === 'hapus') {
+        mencat = true;
+        terakhirSel = selDariLayar(p.x, p.y);
+        sapu(terakhirSel.i, terakhirSel.j, alat === 'sel');
+    }
+});
+
+kanvas.addEventListener('pointermove', e => {
+    const p = posisi(e);
+    kursor = selDariLayar(p.x, p.y);
+    const info = ptrs.get(e.pointerId);
+    if (!info) return;
+    e.preventDefault();
+
+    const dx = p.x - info.x, dy = p.y - info.y;
+    if (Math.hypot(p.x - info.sx, p.y - info.sy) > 6) info.moved = true;
+    info.x = p.x; info.y = p.y;
+
+    if (ptrs.size === 2 && pinch) {
+        const baru = pinch.skala * (jarakDuaPtr() / pinch.jarak);
+        kamera.skala = clamp(baru, ZOOM_MIN, ZOOM_MAKS);
+        return;
+    }
+    if (ptrs.size === 1) {
+        if (alat === 'geser') {
+            kamera.x -= dx / kamera.skala;
+            kamera.y -= dy / kamera.skala;
+        } else if (mencat) {
+            const c = selDariLayar(p.x, p.y);
+            sapuGaris(terakhirSel, c, alat === 'sel');
+            terakhirSel = c;
+        }
+    }
+});
+
+function lepas(e) {
+    ptrs.delete(e.pointerId);
+    if (ptrs.size < 2) pinch = null;
+    if (ptrs.size === 0) { mencat = false; terakhirSel = null; }
+}
+kanvas.addEventListener('pointerup', lepas);
+kanvas.addEventListener('pointercancel', lepas);
+
+// ==========================================
+// 8. BILAH TOMBOL
+// ==========================================
+const bilah = document.getElementById('bilah');
+const TOMBOL = [
+    { id: 'geser', label: 'Geser' },
+    { id: 'sel', label: 'Sel' },
+    { id: 'hapus', label: 'Hapus' },
+    { id: 'kosong', label: 'Kosongkan' },
+    { id: 'ref', label: 'Ref' },
+    { id: 'zin', label: '+' },
+    { id: 'zout', label: '−' }
+];
+const tombolDom = {};
+
+TOMBOL.forEach(t => {
+    const b = document.createElement('button');
+    b.textContent = t.label;
+    b.addEventListener('click', () => {
+        if (t.id === 'geser' || t.id === 'sel' || t.id === 'hapus') alat = t.id;
+        else if (t.id === 'kosong') kosongkan();
+        else if (t.id === 'ref') refTampil = !refTampil;
+        else if (t.id === 'zin') kamera.skala = clamp(kamera.skala * ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
+        else if (t.id === 'zout') kamera.skala = clamp(kamera.skala / ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
+        perbaruiTombol();
+    });
+    tombolDom[t.id] = b;
+    bilah.appendChild(b);
+});
+
+function perbaruiTombol() {
+    ['geser', 'sel', 'hapus'].forEach(id => tombolDom[id].classList.toggle('aktif', alat === id));
+    tombolDom.ref.classList.toggle('aktif', refTampil);
+    document.getElementById('refPanel').classList.toggle('tampil', refTampil);
+}
+perbaruiTombol();
+
+// ==========================================
+// 9. MULAI
+// ==========================================
+loop();
+</script>
+</body>
+</html>
