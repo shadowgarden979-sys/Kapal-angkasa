@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Tes Stasiun v2</title>
+<title>Tes Stasiun v3</title>
 <style>
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
@@ -25,9 +25,10 @@ const C = 16;                       // 1 sel = 16 x 16 px
 const SETENGAH = 200;               // area bangun 400 x 400 sel: indeks -200 s/d 199
 const MIN_IJ = -SETENGAH, MAKS_IJ = SETENGAH - 1;
 const ZOOM_MIN = 0.25, ZOOM_MAKS = 4, ZOOM_LANGKAH = 1.25;
-const UKURAN_SISI = 1024;           // 1024 px = 64 sel per sisi, dipasang di tengah dunia
+const SISI_PX = 1024;               // gambar sisi 1024 x 1024 px = 64 x 64 sel
+const SISI_SEL = SISI_PX / C;       // 64
+const AMBANG_SEL = (C * C) / 2;     // sel terisi jika lebih dari setengah pikselnya berwujud
 
-const NAMA_ALAT = { geser: 'Geser', sel: 'Sel', hapus: 'Hapus' };
 const FILE_SISI = {
     tegak: 'sisitegak-1024x1024px.png',
     tidur: 'sisitidur-1024x1024px.png',
@@ -38,12 +39,15 @@ const NAMA_SISI = { tegak: 'Tegak', tidur: 'Tidur', sudut: 'Sudut' };
 // ==========================================
 // 2. STATUS
 // ==========================================
-const kamera = { x: 0, y: 0, skala: 1 };    // skala = px layar per px dunia
+const kamera = { x: 0, y: 0, skala: 1.5 };  // skala = px layar per px dunia
 const sel = new Map();                       // kunci "i,j" -> { i, j }
+const BENTUK = {};                           // nama -> { w, h, cells: [[dx,dy],...], siap, galat }
 let mode = 'bangun';                         // 'bangun' | 'uji'
-let alat = 'sel';
-let sisiAktif = null;                        // null | 'tegak' | 'tidur' | 'sudut'
+let alat = 'geser';                          // 'geser' | 'bentuk' | 'hapus'
+let bentukAktif = null;                      // 'tegak' | 'tidur' | 'sudut'
 const ptrs = new Map();                      // pointerId -> { x, y, sx, sy, moved }
+let seretBentuk = false;                     // sedang tahan dan seret
+let dragSel = null;                          // sel di bawah jari saat seret
 let mencat = false;
 let terakhirSel = null;
 let kursor = null;
@@ -53,15 +57,59 @@ let bbox = null, bboxKotor = true;
 const kunci = (i, j) => i + ',' + j;
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
-// Gambar sisi dimuat sekali di awal
-const gbr = {};
-for (const k in FILE_SISI) {
-    gbr[k] = new Image();
-    gbr[k].src = FILE_SISI[k];
+// ==========================================
+// 3. BACA BENTUK DARI GAMBAR
+// ==========================================
+// Sel terisi hanya jika lebih dari setengah pikselnya berwujud (alpha > 0)
+function bacaBentuk(nama, file) {
+    BENTUK[nama] = { w: 0, h: 0, cells: [], siap: false, galat: null };
+    const img = new Image();
+    img.onload = () => {
+        try {
+            const c = document.createElement('canvas');
+            c.width = SISI_PX; c.height = SISI_PX;
+            const g = c.getContext('2d');
+            g.drawImage(img, 0, 0);
+            const d = g.getImageData(0, 0, SISI_PX, SISI_PX).data;
+            const cells = [];
+            for (let j = 0; j < SISI_SEL; j++) {
+                for (let i = 0; i < SISI_SEL; i++) {
+                    let berwujud = 0;
+                    for (let y = 0; y < C; y++) {
+                        for (let x = 0; x < C; x++) {
+                            const p = ((j * C + y) * SISI_PX + (i * C + x)) * 4 + 3;
+                            if (d[p] > 0) berwujud++;
+                        }
+                    }
+                    if (berwujud > AMBANG_SEL) cells.push([i, j]);
+                }
+            }
+            if (cells.length === 0) throw new Error('Tidak ada piksel berwujud');
+            let minI = Infinity, minJ = Infinity, maksI = -Infinity, maksJ = -Infinity;
+            for (const [i, j] of cells) {
+                if (i < minI) minI = i;
+                if (j < minJ) minJ = j;
+                if (i > maksI) maksI = i;
+                if (j > maksJ) maksJ = j;
+            }
+            BENTUK[nama] = {
+                w: maksI - minI + 1,
+                h: maksJ - minJ + 1,
+                cells: cells.map(([i, j]) => [i - minI, j - minJ]),
+                siap: true,
+                galat: null
+            };
+        } catch (err) {
+            BENTUK[nama].galat = 'Tidak bisa dibaca. Jalankan dari hosting yang sama dengan gambar';
+        }
+    };
+    img.onerror = () => { BENTUK[nama].galat = 'File tidak ditemukan: ' + file; };
+    img.src = file;
 }
+for (const k in FILE_SISI) bacaBentuk(k, FILE_SISI[k]);
 
 // ==========================================
-// 3. KANVAS DAN KOORDINAT
+// 4. KANVAS DAN KOORDINAT
 // ==========================================
 const kanvas = document.getElementById('kanvas');
 const ctx = kanvas.getContext('2d');
@@ -91,7 +139,7 @@ function dalamBatas(i, j) {
 }
 
 // ==========================================
-// 4. LOGIKA BANGUN
+// 5. LOGIKA BANGUN
 // ==========================================
 function pasang(i, j) {
     if (!dalamBatas(i, j)) return;
@@ -119,6 +167,30 @@ function sapuGaris(a, b, pasangMode) {
         if (e2 <= dx) { err += dx; y0 += sy; }
     }
 }
+
+// Sel bentuk pada posisi jari. Pusat bentuk berada di sel bawah jari.
+function selBentukPada(nama, cursor) {
+    const b = BENTUK[nama];
+    const ox = cursor.i - Math.floor(b.w / 2);
+    const oy = cursor.j - Math.floor(b.h / 2);
+    return b.cells.map(([dx, dy]) => ({ i: ox + dx, j: oy + dy }));
+}
+// Hijau jika semua sel bentuk masuk batas dan tidak menimpa sel yang sudah ada
+function cekBentuk(nama, cursor) {
+    const cells = selBentukPada(nama, cursor);
+    let bisa = true;
+    for (const c of cells) {
+        if (!dalamBatas(c.i, c.j) || sel.has(kunci(c.i, c.j))) { bisa = false; break; }
+    }
+    return { bisa, cells };
+}
+function letakkanBentuk(nama, cursor) {
+    const { bisa, cells } = cekBentuk(nama, cursor);
+    if (!bisa) return false;
+    for (const c of cells) pasang(c.i, c.j);
+    return true;
+}
+
 function hitungBbox() {
     if (!bboxKotor) return bbox;
     if (sel.size === 0) {
@@ -142,7 +214,7 @@ function kosongkan() {
 }
 
 // ==========================================
-// 5. GAMBAR
+// 6. GAMBAR
 // ==========================================
 function gambarKisi(iKiri, iKanan, jAtas, jBawah) {
     if (kamera.skala * C < 4) return;
@@ -171,24 +243,6 @@ function gambarBatas() {
     ctx.setLineDash([]);
 }
 
-// Sisi dipasang opaque di tengah dunia, sejajar dengan grid sel
-function gambarSisi() {
-    if (!sisiAktif) return;
-    const img = gbr[sisiAktif];
-    const x = toSX(-UKURAN_SISI / 2), y = toSY(-UKURAN_SISI / 2);
-    const ukuran = UKURAN_SISI * kamera.skala;
-    if (!img.complete || img.naturalWidth === 0) {
-        ctx.fillStyle = '#fca5a5';
-        ctx.font = '13px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('File belum terbaca: ' + FILE_SISI[sisiAktif], kanvas.width / 2, kanvas.height / 2);
-        ctx.textAlign = 'left';
-        return;
-    }
-    ctx.globalAlpha = 1;
-    ctx.drawImage(img, x, y, ukuran, ukuran);
-}
-
 function gambarSel(iKiri, iKanan, jAtas, jBawah) {
     const ukuran = C * kamera.skala;
     ctx.fillStyle = '#cbd5e1';
@@ -198,18 +252,36 @@ function gambarSel(iKiri, iKanan, jAtas, jBawah) {
     }
 }
 
+// Bayangan hanya untuk sel berwujud bentuk, hijau atau merah
+function gambarBayangan() {
+    if (!seretBentuk || !dragSel || !bentukAktif || !BENTUK[bentukAktif].siap) return;
+    const { bisa, cells } = cekBentuk(bentukAktif, dragSel);
+    const ukuran = C * kamera.skala;
+    ctx.fillStyle = bisa ? 'rgba(74,222,128,0.5)' : 'rgba(248,113,113,0.5)';
+    for (const c of cells) {
+        ctx.fillRect(toSX(c.i * C), toSY(c.j * C), ukuran + 0.5, ukuran + 0.5);
+    }
+}
+
+function statusBayangan() {
+    if (!seretBentuk || !dragSel || !bentukAktif) return '-';
+    return cekBentuk(bentukAktif, dragSel).bisa ? 'hijau' : 'merah';
+}
+
 function gambarInfo() {
     const b = hitungBbox();
     const baris = [
         `Mode: ${mode === 'bangun' ? 'BANGUN' : 'UJI'}`,
-        `Alat: ${NAMA_ALAT[alat]}`,
-        `Sisi tampil: ${sisiAktif ? NAMA_SISI[sisiAktif] : '-'}`,
+        `Alat: ${alat === 'bentuk' ? 'Bentuk ' + NAMA_SISI[bentukAktif] : alat === 'hapus' ? 'Hapus' : 'Geser'}`,
+        `Bayangan: ${statusBayangan()}`,
         `Sel terpasang: ${sel.size}`,
         `Ukuran terpakai: ${b ? b.w + ' x ' + b.h : '-'} sel`,
         `Batas bangun: 400 x 400 sel (1 sel = 16 x 16 px)`,
-        `Kursor: ${kursor ? kursor.i + ', ' + kursor.j : '-'}`,
         `Zoom: ${kamera.skala.toFixed(2)}`
     ];
+    for (const nama in BENTUK) {
+        if (BENTUK[nama].galat) baris.push(`${NAMA_SISI[nama]}: ${BENTUK[nama].galat}`);
+    }
     ctx.save();
     ctx.font = '13px monospace';
     ctx.textBaseline = 'top';
@@ -236,8 +308,8 @@ function gambar() {
         gambarKisi(iKiri, iKanan, jAtas, jBawah);
         gambarBatas();
     }
-    gambarSisi();
     gambarSel(iKiri, iKanan, jAtas, jBawah);
+    if (mode === 'bangun') gambarBayangan();
     gambarInfo();
 }
 
@@ -247,7 +319,7 @@ function loop() {
 }
 
 // ==========================================
-// 6. INPUT
+// 7. INPUT
 // ==========================================
 function jarakDuaPtr() {
     const [a, b] = [...ptrs.values()];
@@ -262,17 +334,21 @@ kanvas.addEventListener('pointerdown', e => {
     kursor = selDariLayar(p.x, p.y);
 
     if (ptrs.size === 2) {
-        pinch = { jarak: jarakDuaPtr(), skala: kamera.skala };
+        // Dua jari: zoom, batalkan seret dan hapus
+        seretBentuk = false; dragSel = null;
         mencat = false;
+        pinch = { jarak: jarakDuaPtr(), skala: kamera.skala };
         return;
     }
     if (ptrs.size > 1) return;
 
-    // Melukis hanya di mode bangun dengan alat Sel atau Hapus
-    if (mode === 'bangun' && (alat === 'sel' || alat === 'hapus')) {
+    if (mode === 'bangun' && alat === 'bentuk' && bentukAktif && BENTUK[bentukAktif].siap) {
+        seretBentuk = true;
+        dragSel = selDariLayar(p.x, p.y);
+    } else if (mode === 'bangun' && alat === 'hapus') {
         mencat = true;
         terakhirSel = selDariLayar(p.x, p.y);
-        sapu(terakhirSel.i, terakhirSel.j, alat === 'sel');
+        sapu(terakhirSel.i, terakhirSel.j, false);
     }
 });
 
@@ -291,38 +367,45 @@ kanvas.addEventListener('pointermove', e => {
         kamera.skala = clamp(pinch.skala * (jarakDuaPtr() / pinch.jarak), ZOOM_MIN, ZOOM_MAKS);
         return;
     }
-    if (ptrs.size === 1) {
-        if (mencat) {
-            const c = selDariLayar(p.x, p.y);
-            sapuGaris(terakhirSel, c, alat === 'sel');
-            terakhirSel = c;
-        } else {
-            kamera.x -= dx / kamera.skala;
-            kamera.y -= dy / kamera.skala;
-        }
+    if (ptrs.size !== 1) return;
+
+    if (seretBentuk) {
+        dragSel = selDariLayar(p.x, p.y);
+    } else if (mencat) {
+        const c = selDariLayar(p.x, p.y);
+        sapuGaris(terakhirSel, c, false);
+        terakhirSel = c;
+    } else {
+        kamera.x -= dx / kamera.skala;
+        kamera.y -= dy / kamera.skala;
     }
 });
 
-function lepas(e) {
-    ptrs.delete(e.pointerId);
+function lepas(e, batal) {
+    if (ptrs.has(e.pointerId)) ptrs.delete(e.pointerId);
+    if (seretBentuk && ptrs.size === 0) {
+        // Meletakkan hanya saat jari dilepas dan bayangan hijau
+        if (!batal && dragSel && bentukAktif) letakkanBentuk(bentukAktif, dragSel);
+        seretBentuk = false;
+        dragSel = null;
+    }
     if (ptrs.size < 2) pinch = null;
     if (ptrs.size === 0) { mencat = false; terakhirSel = null; }
 }
-kanvas.addEventListener('pointerup', lepas);
-kanvas.addEventListener('pointercancel', lepas);
+kanvas.addEventListener('pointerup', e => lepas(e, false));
+kanvas.addEventListener('pointercancel', e => lepas(e, true));
 
 // ==========================================
-// 7. BILAH TOMBOL
+// 8. BILAH TOMBOL
 // ==========================================
 const bilah = document.getElementById('bilah');
 const TOMBOL = [
     { id: 'geser', label: 'Geser' },
-    { id: 'sel', label: 'Sel' },
-    { id: 'hapus', label: 'Hapus' },
-    { id: 'kosong', label: 'Kosong' },
     { id: 'tegak', label: 'Tegak' },
     { id: 'tidur', label: 'Tidur' },
     { id: 'sudut', label: 'Sudut' },
+    { id: 'hapus', label: 'Hapus' },
+    { id: 'kosong', label: 'Kosong' },
     { id: 'mode', label: 'UJI' },
     { id: 'zin', label: '+' },
     { id: 'zout', label: '−' }
@@ -333,11 +416,10 @@ TOMBOL.forEach(t => {
     const b = document.createElement('button');
     b.textContent = t.label;
     b.addEventListener('click', () => {
-        if (t.id === 'geser' || t.id === 'sel' || t.id === 'hapus') alat = t.id;
+        if (t.id === 'geser') { alat = 'geser'; bentukAktif = null; }
+        else if (t.id === 'tegak' || t.id === 'tidur' || t.id === 'sudut') { alat = 'bentuk'; bentukAktif = t.id; }
+        else if (t.id === 'hapus') { alat = 'hapus'; bentukAktif = null; }
         else if (t.id === 'kosong') kosongkan();
-        else if (t.id === 'tegak' || t.id === 'tidur' || t.id === 'sudut') {
-            sisiAktif = sisiAktif === t.id ? null : t.id;
-        }
         else if (t.id === 'mode') mode = mode === 'bangun' ? 'uji' : 'bangun';
         else if (t.id === 'zin') kamera.skala = clamp(kamera.skala * ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
         else if (t.id === 'zout') kamera.skala = clamp(kamera.skala / ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
@@ -348,15 +430,16 @@ TOMBOL.forEach(t => {
 });
 
 function perbaruiTombol() {
-    ['geser', 'sel', 'hapus'].forEach(id => tombolDom[id].classList.toggle('aktif', alat === id));
-    ['tegak', 'tidur', 'sudut'].forEach(id => tombolDom[id].classList.toggle('aktif', sisiAktif === id));
+    tombolDom.geser.classList.toggle('aktif', alat === 'geser');
+    tombolDom.hapus.classList.toggle('aktif', alat === 'hapus');
+    ['tegak', 'tidur', 'sudut'].forEach(id => tombolDom[id].classList.toggle('aktif', alat === 'bentuk' && bentukAktif === id));
     tombolDom.mode.textContent = mode === 'bangun' ? 'UJI' : 'BANGUN';
     tombolDom.mode.classList.toggle('aktif', mode === 'uji');
 }
 perbaruiTombol();
 
 // ==========================================
-// 8. MULAI
+// 9. MULAI
 // ==========================================
 loop();
 </script>
