@@ -3,30 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Tes Stasiun - Bangun</title>
+<title>Tes Stasiun v2</title>
 <style>
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
 canvas#kanvas{position:fixed;inset:0;display:block;touch-action:none}
-#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:rgba(0,0,0,0.65)}
+#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:rgba(0,0,0,0.7)}
 button{font:14px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;min-width:56px;border-radius:4px;cursor:pointer}
 button.aktif{background:rgba(253,224,71,0.35)}
-#refPanel{position:fixed;top:0;left:0;right:0;max-height:55%;overflow:auto;background:rgba(7,8,13,0.96);border-bottom:2px solid #fde68a;padding:8px;display:none}
-#refPanel.tampil{display:block}
-#refPanel p{margin:0 0 8px 0;font-size:12px;line-height:1.4}
-#refBaris{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
-#refBaris figure{margin:0;flex:0 0 auto;text-align:center;font-size:12px}
-#refBaris canvas{display:block;border:1px solid #fde68a}
 </style>
 </head>
 <body>
 <canvas id="kanvas"></canvas>
-
-<div id="refPanel">
-  <p>Referensi tiga sisi. Satu kotak kecil = 1 sel (16 px asli). Gambar 1024 px = 64 sel per sisi.</p>
-  <div id="refBaris"></div>
-</div>
-
 <div id="bilah"></div>
 
 <script>
@@ -37,22 +25,24 @@ const C = 16;                       // 1 sel = 16 x 16 px
 const SETENGAH = 200;               // area bangun 400 x 400 sel: indeks -200 s/d 199
 const MIN_IJ = -SETENGAH, MAKS_IJ = SETENGAH - 1;
 const ZOOM_MIN = 0.25, ZOOM_MAKS = 4, ZOOM_LANGKAH = 1.25;
-const REF_UKURAN = 384;             // 384 px / 64 sel = 6 px per sel di referensi
+const UKURAN_SISI = 1024;           // 1024 px = 64 sel per sisi, dipasang di tengah dunia
 
 const NAMA_ALAT = { geser: 'Geser', sel: 'Sel', hapus: 'Hapus' };
-const REF = [
-    { nama: 'Tegak', file: 'sisitegak-1024x1024px.png' },
-    { nama: 'Tidur', file: 'sisitidur-1024x1024px.png' },
-    { nama: 'Sudut', file: 'sisisudut-1024x1024px.png' }
-];
+const FILE_SISI = {
+    tegak: 'sisitegak-1024x1024px.png',
+    tidur: 'sisitidur-1024x1024px.png',
+    sudut: 'sisisudut-1024x1024px.png'
+};
+const NAMA_SISI = { tegak: 'Tegak', tidur: 'Tidur', sudut: 'Sudut' };
 
 // ==========================================
 // 2. STATUS
 // ==========================================
-const kamera = { x: 0, y: 0, skala: 1.5 };  // skala = px layar per px dunia
+const kamera = { x: 0, y: 0, skala: 1 };    // skala = px layar per px dunia
 const sel = new Map();                       // kunci "i,j" -> { i, j }
-let alat = 'geser';
-let refTampil = false;
+let mode = 'bangun';                         // 'bangun' | 'uji'
+let alat = 'sel';
+let sisiAktif = null;                        // null | 'tegak' | 'tidur' | 'sudut'
 const ptrs = new Map();                      // pointerId -> { x, y, sx, sy, moved }
 let mencat = false;
 let terakhirSel = null;
@@ -62,6 +52,13 @@ let bbox = null, bboxKotor = true;
 
 const kunci = (i, j) => i + ',' + j;
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+// Gambar sisi dimuat sekali di awal
+const gbr = {};
+for (const k in FILE_SISI) {
+    gbr[k] = new Image();
+    gbr[k].src = FILE_SISI[k];
+}
 
 // ==========================================
 // 3. KANVAS DAN KOORDINAT
@@ -145,52 +142,7 @@ function kosongkan() {
 }
 
 // ==========================================
-// 5. REFERENSI TIGA SISI
-// ==========================================
-const refBaris = document.getElementById('refBaris');
-REF.forEach(r => {
-    const fig = document.createElement('figure');
-    const cv = document.createElement('canvas');
-    cv.width = REF_UKURAN; cv.height = REF_UKURAN;
-    const cap = document.createElement('figcaption');
-    cap.textContent = r.nama;
-    fig.append(cv, cap);
-    refBaris.appendChild(fig);
-    r.canvas = cv;
-
-    const img = new Image();
-    img.onload = () => gambarRef(r, img);
-    img.onerror = () => {
-        const g = cv.getContext('2d');
-        g.fillStyle = '#07080d';
-        g.fillRect(0, 0, REF_UKURAN, REF_UKURAN);
-        g.fillStyle = '#fca5a5';
-        g.font = '12px monospace';
-        g.fillText('File tidak ditemukan:', 8, 20);
-        g.fillText(r.file, 8, 38);
-    };
-    img.src = r.file;
-});
-
-function gambarRef(r, img) {
-    const g = r.canvas.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, REF_UKURAN, REF_UKURAN);
-    g.drawImage(img, 0, 0, REF_UKURAN, REF_UKURAN);
-    const langkah = REF_UKURAN / 64;   // 1 sel
-    g.strokeStyle = 'rgba(253,224,71,0.35)';
-    g.lineWidth = 1;
-    g.beginPath();
-    for (let k = 0; k <= 64; k++) {
-        const p = Math.round(k * langkah) + 0.5;
-        g.moveTo(p, 0); g.lineTo(p, REF_UKURAN);
-        g.moveTo(0, p); g.lineTo(REF_UKURAN, p);
-    }
-    g.stroke();
-}
-
-// ==========================================
-// 6. GAMBAR
+// 5. GAMBAR
 // ==========================================
 function gambarKisi(iKiri, iKanan, jAtas, jBawah) {
     if (kamera.skala * C < 4) return;
@@ -219,6 +171,24 @@ function gambarBatas() {
     ctx.setLineDash([]);
 }
 
+// Sisi dipasang opaque di tengah dunia, sejajar dengan grid sel
+function gambarSisi() {
+    if (!sisiAktif) return;
+    const img = gbr[sisiAktif];
+    const x = toSX(-UKURAN_SISI / 2), y = toSY(-UKURAN_SISI / 2);
+    const ukuran = UKURAN_SISI * kamera.skala;
+    if (!img.complete || img.naturalWidth === 0) {
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = '13px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('File belum terbaca: ' + FILE_SISI[sisiAktif], kanvas.width / 2, kanvas.height / 2);
+        ctx.textAlign = 'left';
+        return;
+    }
+    ctx.globalAlpha = 1;
+    ctx.drawImage(img, x, y, ukuran, ukuran);
+}
+
 function gambarSel(iKiri, iKanan, jAtas, jBawah) {
     const ukuran = C * kamera.skala;
     ctx.fillStyle = '#cbd5e1';
@@ -231,7 +201,9 @@ function gambarSel(iKiri, iKanan, jAtas, jBawah) {
 function gambarInfo() {
     const b = hitungBbox();
     const baris = [
+        `Mode: ${mode === 'bangun' ? 'BANGUN' : 'UJI'}`,
         `Alat: ${NAMA_ALAT[alat]}`,
+        `Sisi tampil: ${sisiAktif ? NAMA_SISI[sisiAktif] : '-'}`,
         `Sel terpasang: ${sel.size}`,
         `Ukuran terpakai: ${b ? b.w + ' x ' + b.h : '-'} sel`,
         `Batas bangun: 400 x 400 sel (1 sel = 16 x 16 px)`,
@@ -260,8 +232,11 @@ function gambar() {
     const jAtas = Math.floor(dariSY(0) / C);
     const jBawah = Math.floor(dariSY(kanvas.height) / C);
 
-    gambarKisi(iKiri, iKanan, jAtas, jBawah);
-    gambarBatas();
+    if (mode === 'bangun') {
+        gambarKisi(iKiri, iKanan, jAtas, jBawah);
+        gambarBatas();
+    }
+    gambarSisi();
     gambarSel(iKiri, iKanan, jAtas, jBawah);
     gambarInfo();
 }
@@ -272,7 +247,7 @@ function loop() {
 }
 
 // ==========================================
-// 7. INPUT
+// 6. INPUT
 // ==========================================
 function jarakDuaPtr() {
     const [a, b] = [...ptrs.values()];
@@ -293,7 +268,8 @@ kanvas.addEventListener('pointerdown', e => {
     }
     if (ptrs.size > 1) return;
 
-    if (alat === 'sel' || alat === 'hapus') {
+    // Melukis hanya di mode bangun dengan alat Sel atau Hapus
+    if (mode === 'bangun' && (alat === 'sel' || alat === 'hapus')) {
         mencat = true;
         terakhirSel = selDariLayar(p.x, p.y);
         sapu(terakhirSel.i, terakhirSel.j, alat === 'sel');
@@ -312,18 +288,17 @@ kanvas.addEventListener('pointermove', e => {
     info.x = p.x; info.y = p.y;
 
     if (ptrs.size === 2 && pinch) {
-        const baru = pinch.skala * (jarakDuaPtr() / pinch.jarak);
-        kamera.skala = clamp(baru, ZOOM_MIN, ZOOM_MAKS);
+        kamera.skala = clamp(pinch.skala * (jarakDuaPtr() / pinch.jarak), ZOOM_MIN, ZOOM_MAKS);
         return;
     }
     if (ptrs.size === 1) {
-        if (alat === 'geser') {
-            kamera.x -= dx / kamera.skala;
-            kamera.y -= dy / kamera.skala;
-        } else if (mencat) {
+        if (mencat) {
             const c = selDariLayar(p.x, p.y);
             sapuGaris(terakhirSel, c, alat === 'sel');
             terakhirSel = c;
+        } else {
+            kamera.x -= dx / kamera.skala;
+            kamera.y -= dy / kamera.skala;
         }
     }
 });
@@ -337,15 +312,18 @@ kanvas.addEventListener('pointerup', lepas);
 kanvas.addEventListener('pointercancel', lepas);
 
 // ==========================================
-// 8. BILAH TOMBOL
+// 7. BILAH TOMBOL
 // ==========================================
 const bilah = document.getElementById('bilah');
 const TOMBOL = [
     { id: 'geser', label: 'Geser' },
     { id: 'sel', label: 'Sel' },
     { id: 'hapus', label: 'Hapus' },
-    { id: 'kosong', label: 'Kosongkan' },
-    { id: 'ref', label: 'Ref' },
+    { id: 'kosong', label: 'Kosong' },
+    { id: 'tegak', label: 'Tegak' },
+    { id: 'tidur', label: 'Tidur' },
+    { id: 'sudut', label: 'Sudut' },
+    { id: 'mode', label: 'UJI' },
     { id: 'zin', label: '+' },
     { id: 'zout', label: '−' }
 ];
@@ -357,7 +335,10 @@ TOMBOL.forEach(t => {
     b.addEventListener('click', () => {
         if (t.id === 'geser' || t.id === 'sel' || t.id === 'hapus') alat = t.id;
         else if (t.id === 'kosong') kosongkan();
-        else if (t.id === 'ref') refTampil = !refTampil;
+        else if (t.id === 'tegak' || t.id === 'tidur' || t.id === 'sudut') {
+            sisiAktif = sisiAktif === t.id ? null : t.id;
+        }
+        else if (t.id === 'mode') mode = mode === 'bangun' ? 'uji' : 'bangun';
         else if (t.id === 'zin') kamera.skala = clamp(kamera.skala * ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
         else if (t.id === 'zout') kamera.skala = clamp(kamera.skala / ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
         perbaruiTombol();
@@ -368,13 +349,14 @@ TOMBOL.forEach(t => {
 
 function perbaruiTombol() {
     ['geser', 'sel', 'hapus'].forEach(id => tombolDom[id].classList.toggle('aktif', alat === id));
-    tombolDom.ref.classList.toggle('aktif', refTampil);
-    document.getElementById('refPanel').classList.toggle('tampil', refTampil);
+    ['tegak', 'tidur', 'sudut'].forEach(id => tombolDom[id].classList.toggle('aktif', sisiAktif === id));
+    tombolDom.mode.textContent = mode === 'bangun' ? 'UJI' : 'BANGUN';
+    tombolDom.mode.classList.toggle('aktif', mode === 'uji');
 }
 perbaruiTombol();
 
 // ==========================================
-// 9. MULAI
+// 8. MULAI
 // ==========================================
 loop();
 </script>
