@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Tes Stasiun v3</title>
+<title>Tes Stasiun v4</title>
 <style>
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
@@ -28,6 +28,7 @@ const ZOOM_MIN = 0.25, ZOOM_MAKS = 4, ZOOM_LANGKAH = 1.25;
 const SISI_PX = 1024;               // gambar sisi 1024 x 1024 px = 64 x 64 sel
 const SISI_SEL = SISI_PX / C;       // 64
 const AMBANG_SEL = (C * C) / 2;     // sel terisi jika lebih dari setengah pikselnya berwujud
+const HOLO_DURASI = 2000;           // ms
 
 const FILE_SISI = {
     tegak: 'sisitegak-1024x1024px.png',
@@ -42,6 +43,7 @@ const NAMA_SISI = { tegak: 'Tegak', tidur: 'Tidur', sudut: 'Sudut' };
 const kamera = { x: 0, y: 0, skala: 1.5 };  // skala = px layar per px dunia
 const sel = new Map();                       // kunci "i,j" -> { i, j }
 const BENTUK = {};                           // nama -> { w, h, cells: [[dx,dy],...], siap, galat }
+const VARIAN = { tegak: 0, tidur: 0, sudut: 0 };   // 0..3 = urutan cermin
 let mode = 'bangun';                         // 'bangun' | 'uji'
 let alat = 'geser';                          // 'geser' | 'bentuk' | 'hapus'
 let bentukAktif = null;                      // 'tegak' | 'tidur' | 'sudut'
@@ -53,6 +55,7 @@ let terakhirSel = null;
 let kursor = null;
 let pinch = null;
 let bbox = null, bboxKotor = true;
+let holoNama = null, holoSel = null, holoSampai = 0;
 
 const kunci = (i, j) => i + ',' + j;
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -168,26 +171,36 @@ function sapuGaris(a, b, pasangMode) {
     }
 }
 
-// Sel bentuk pada posisi jari. Pusat bentuk berada di sel bawah jari.
-function selBentukPada(nama, cursor) {
+// Bentuk sesuai varian cermin saat ini.
+// Varian 1 = cermin atas (balik vertikal), 2 = atas lalu kanan (putar 180), 3 = cermin kanan (balik horizontal)
+function bentukSekarang(nama) {
     const b = BENTUK[nama];
-    const ox = cursor.i - Math.floor(b.w / 2);
-    const oy = cursor.j - Math.floor(b.h / 2);
+    const v = VARIAN[nama];
+    const vert = v === 1 || v === 2;
+    const horz = v === 2 || v === 3;
+    const cells = b.cells.map(([dx, dy]) => [horz ? b.w - 1 - dx : dx, vert ? b.h - 1 - dy : dy]);
+    return { w: b.w, h: b.h, cells };
+}
+
+// Sel bentuk pada posisi jari. Pusat bentuk berada di sel bawah jari.
+function selBentukPada(nama, pusat) {
+    const b = bentukSekarang(nama);
+    const ox = pusat.i - Math.floor(b.w / 2);
+    const oy = pusat.j - Math.floor(b.h / 2);
     return b.cells.map(([dx, dy]) => ({ i: ox + dx, j: oy + dy }));
 }
-// Hijau jika semua sel bentuk masuk batas dan tidak menimpa sel yang sudah ada
-function cekBentuk(nama, cursor) {
-    const cells = selBentukPada(nama, cursor);
-    let bisa = true;
-    for (const c of cells) {
-        if (!dalamBatas(c.i, c.j) || sel.has(kunci(c.i, c.j))) { bisa = false; break; }
-    }
-    return { bisa, cells };
+// Hanya sel yang masuk area 400x400. Bagian di luar garis batas dipotong.
+function selTerlihat(nama, pusat) {
+    return selBentukPada(nama, pusat).filter(c => dalamBatas(c.i, c.j));
 }
-function letakkanBentuk(nama, cursor) {
-    const { bisa, cells } = cekBentuk(nama, cursor);
-    if (!bisa) return false;
-    for (const c of cells) pasang(c.i, c.j);
+function letakkanBentuk(nama, pusat) {
+    const cells = selTerlihat(nama, pusat);
+    if (cells.length === 0) return false;
+    for (const c of cells) {
+        const k = kunci(c.i, c.j);
+        sel.set(k, { i: c.i, j: c.j });     // sel lama ditimpa
+    }
+    bboxKotor = true;
     return true;
 }
 
@@ -211,6 +224,15 @@ function hitungBbox() {
 function kosongkan() {
     if (sel.size === 0) return;
     if (confirm('Hapus semua sel?')) { sel.clear(); bboxKotor = true; }
+}
+
+// Tombol putar: pindah ke varian cermin berikutnya dan tampilkan hologram 2 detik
+function putar() {
+    if (!bentukAktif || !BENTUK[bentukAktif].siap) return;
+    VARIAN[bentukAktif] = (VARIAN[bentukAktif] + 1) % 4;
+    holoNama = bentukAktif;
+    holoSel = kursor || selDariLayar(kanvas.width / 2, kanvas.height / 2);
+    holoSampai = performance.now() + HOLO_DURASI;
 }
 
 // ==========================================
@@ -252,20 +274,34 @@ function gambarSel(iKiri, iKanan, jAtas, jBawah) {
     }
 }
 
-// Bayangan hanya untuk sel berwujud bentuk, hijau atau merah
+// Bayangan saat seret: selalu hijau, bagian di luar batas dipotong
 function gambarBayangan() {
     if (!seretBentuk || !dragSel || !bentukAktif || !BENTUK[bentukAktif].siap) return;
-    const { bisa, cells } = cekBentuk(bentukAktif, dragSel);
+    const cells = selTerlihat(bentukAktif, dragSel);
     const ukuran = C * kamera.skala;
-    ctx.fillStyle = bisa ? 'rgba(74,222,128,0.5)' : 'rgba(248,113,113,0.5)';
+    ctx.fillStyle = 'rgba(74,222,128,0.5)';
     for (const c of cells) {
         ctx.fillRect(toSX(c.i * C), toSY(c.j * C), ukuran + 0.5, ukuran + 0.5);
     }
 }
 
-function statusBayangan() {
-    if (!seretBentuk || !dragSel || !bentukAktif) return '-';
-    return cekBentuk(bentukAktif, dragSel).bisa ? 'hijau' : 'merah';
+// Hologram arah setelah tombol putar: 2 detik atau hilang saat seret/letak
+function gambarHologram(now) {
+    if (!holoNama || !holoSel || now > holoSampai || seretBentuk) return;
+    const cells = selTerlihat(holoNama, holoSel);
+    const ukuran = C * kamera.skala;
+    const kedip = 0.5 + 0.2 * Math.sin(now * 0.02);
+    ctx.save();
+    ctx.globalAlpha = kedip;
+    ctx.fillStyle = 'rgba(125,211,252,0.5)';
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 1;
+    for (const c of cells) {
+        const x = toSX(c.i * C), y = toSY(c.j * C);
+        ctx.fillRect(x, y, ukuran + 0.5, ukuran + 0.5);
+        ctx.strokeRect(x + 0.5, y + 0.5, ukuran - 1, ukuran - 1);
+    }
+    ctx.restore();
 }
 
 function gambarInfo() {
@@ -273,7 +309,7 @@ function gambarInfo() {
     const baris = [
         `Mode: ${mode === 'bangun' ? 'BANGUN' : 'UJI'}`,
         `Alat: ${alat === 'bentuk' ? 'Bentuk ' + NAMA_SISI[bentukAktif] : alat === 'hapus' ? 'Hapus' : 'Geser'}`,
-        `Bayangan: ${statusBayangan()}`,
+        `Varian: ${bentukAktif ? VARIAN[bentukAktif] + 1 : '-'} / 4`,
         `Sel terpasang: ${sel.size}`,
         `Ukuran terpakai: ${b ? b.w + ' x ' + b.h : '-'} sel`,
         `Batas bangun: 400 x 400 sel (1 sel = 16 x 16 px)`,
@@ -295,7 +331,7 @@ function gambarInfo() {
     ctx.restore();
 }
 
-function gambar() {
+function gambar(now) {
     ctx.fillStyle = '#07080d';
     ctx.fillRect(0, 0, kanvas.width, kanvas.height);
 
@@ -309,12 +345,15 @@ function gambar() {
         gambarBatas();
     }
     gambarSel(iKiri, iKanan, jAtas, jBawah);
-    if (mode === 'bangun') gambarBayangan();
+    if (mode === 'bangun') {
+        gambarBayangan();
+        gambarHologram(now);
+    }
     gambarInfo();
 }
 
-function loop() {
-    gambar();
+function loop(now) {
+    gambar(now);
     requestAnimationFrame(loop);
 }
 
@@ -345,6 +384,7 @@ kanvas.addEventListener('pointerdown', e => {
     if (mode === 'bangun' && alat === 'bentuk' && bentukAktif && BENTUK[bentukAktif].siap) {
         seretBentuk = true;
         dragSel = selDariLayar(p.x, p.y);
+        holoSampai = 0;                       // hologram hilang saat mulai meletakkan
     } else if (mode === 'bangun' && alat === 'hapus') {
         mencat = true;
         terakhirSel = selDariLayar(p.x, p.y);
@@ -384,7 +424,7 @@ kanvas.addEventListener('pointermove', e => {
 function lepas(e, batal) {
     if (ptrs.has(e.pointerId)) ptrs.delete(e.pointerId);
     if (seretBentuk && ptrs.size === 0) {
-        // Meletakkan hanya saat jari dilepas dan bayangan hijau
+        // Meletakkan saat jari dilepas. Bayangan selalu hijau, jadi selalu bisa diletakkan
         if (!batal && dragSel && bentukAktif) letakkanBentuk(bentukAktif, dragSel);
         seretBentuk = false;
         dragSel = null;
@@ -404,6 +444,7 @@ const TOMBOL = [
     { id: 'tegak', label: 'Tegak' },
     { id: 'tidur', label: 'Tidur' },
     { id: 'sudut', label: 'Sudut' },
+    { id: 'putar', label: '↻ Putar' },
     { id: 'hapus', label: 'Hapus' },
     { id: 'kosong', label: 'Kosong' },
     { id: 'mode', label: 'UJI' },
@@ -418,6 +459,7 @@ TOMBOL.forEach(t => {
     b.addEventListener('click', () => {
         if (t.id === 'geser') { alat = 'geser'; bentukAktif = null; }
         else if (t.id === 'tegak' || t.id === 'tidur' || t.id === 'sudut') { alat = 'bentuk'; bentukAktif = t.id; }
+        else if (t.id === 'putar') putar();
         else if (t.id === 'hapus') { alat = 'hapus'; bentukAktif = null; }
         else if (t.id === 'kosong') kosongkan();
         else if (t.id === 'mode') mode = mode === 'bangun' ? 'uji' : 'bangun';
@@ -441,7 +483,7 @@ perbaruiTombol();
 // ==========================================
 // 9. MULAI
 // ==========================================
-loop();
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
