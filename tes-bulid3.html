@@ -91,6 +91,16 @@ function posisi(e) {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
+// Kotak di layar dengan tepi dibulatkan ke piksel. Bentuk yang bersebelahan jadi pas.
+// (ox, oy) dalam sel, w dan h dalam sel.
+function kotakLayar(ox, oy, w, h) {
+    const x0 = Math.round(toSX(ox * C));
+    const y0 = Math.round(toSY(oy * C));
+    const x1 = Math.round(toSX((ox + w) * C));
+    const y1 = Math.round(toSY((oy + h) * C));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 // ==========================================
 // 4. BACA BENTUK DARI GAMBAR
 // ==========================================
@@ -100,6 +110,7 @@ function siapkanBentuk(img) {
     const full = document.createElement('canvas');
     full.width = SPRITE; full.height = SPRITE;
     const gf = full.getContext('2d');
+    gf.imageSmoothingEnabled = false;
     gf.drawImage(img, 0, 0, SPRITE, SPRITE);
     const d = gf.getImageData(0, 0, SPRITE, SPRITE).data;
 
@@ -122,7 +133,9 @@ function siapkanBentuk(img) {
     const w = maksI - minI + 1, h = maksJ - minJ + 1;
     const crop = document.createElement('canvas');
     crop.width = w * C; crop.height = h * C;
-    crop.getContext('2d').drawImage(full, -minI * C, -minJ * C);
+    const gc = crop.getContext('2d');
+    gc.imageSmoothingEnabled = false;
+    gc.drawImage(full, -minI * C, -minJ * C);
 
     const cells = [];
     for (const k of kotak) {
@@ -144,6 +157,7 @@ function putarBentuk(s) {
     const c = document.createElement('canvas');
     c.width = s.h * C; c.height = s.w * C;
     const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
     g.setTransform(0, 1, -1, 0, s.h * C, 0);
     g.drawImage(s.canvas, 0, 0);
     return {
@@ -309,9 +323,10 @@ function fitUji() {
 // ==========================================
 function gambarSprite(id, rot, ox, oy, alpha) {
     const s = bentuk[id].rot[rot];
+    const k = kotakLayar(ox, oy, s.w, s.h);
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.drawImage(s.canvas, toSX(ox * C), toSY(oy * C), s.w * C * kamera.skala, s.h * C * kamera.skala);
+    ctx.drawImage(s.canvas, k.x, k.y, k.w, k.h);
     ctx.restore();
 }
 
@@ -338,16 +353,17 @@ function gambarKisi() {
     ctx.restore();
 }
 
-function gambarBatas(lebar) {
+function gambarBatas() {
+    const k = kotakLayar(0, 0, AREA, AREA);
     ctx.save();
     ctx.strokeStyle = 'rgba(253,224,71,0.6)';
     ctx.lineWidth = 1;
     ctx.setLineDash([6, 4]);
-    ctx.strokeRect(toSX(0), toSY(0), lebar, lebar);
+    ctx.strokeRect(k.x + 0.5, k.y + 0.5, k.w, k.h);
     ctx.restore();
 }
 
-// Bayangan saat seret. Merah kalau tidak bisa ditaruh.
+// Bayangan saat tempat. Merah kalau tidak bisa ditaruh.
 function gambarGhost() {
     const g = statusGhost();
     if (!g) return;
@@ -355,23 +371,24 @@ function gambarGhost() {
     gambarSprite(alat, rotSiap, g.ox, g.oy, 0.6);
     ctx.save();
     ctx.fillStyle = g.alasan ? WARNA_GAGAL : WARNA_OK;
-    const sz = C * kamera.skala + 0.5;
     for (const [x, y] of s.cells) {
-        ctx.fillRect(toSX((g.ox + x) * C), toSY((g.oy + y) * C), sz, sz);
+        const k = kotakLayar(g.ox + x, g.oy + y, 1, 1);
+        ctx.fillRect(k.x, k.y, k.w, k.h);
     }
     ctx.restore();
 }
 
-// Hologram 2 detik setelah diputar. Hilang saat mulai seret.
+// Hologram 2 detik setelah diputar. Hilang saat mulai tempat.
 function gambarHologram(now) {
     if (now > holoSampai || !holoAlat || aksi === 'tempat') return;
     const pos = holoPos || { i: PUSAT, j: PUSAT };
     const { ox, oy } = anchor(holoAlat, pos, rotSiap);
     const s = bentuk[holoAlat].rot[rotSiap];
+    const k = kotakLayar(ox, oy, s.w, s.h);
     ctx.save();
     ctx.globalAlpha = 0.45 + 0.2 * Math.sin(now * 0.012);
     ctx.filter = 'hue-rotate(160deg) brightness(1.4)';
-    ctx.drawImage(s.canvas, toSX(ox * C), toSY(oy * C), s.w * C * kamera.skala, s.h * C * kamera.skala);
+    ctx.drawImage(s.canvas, k.x, k.y, k.w, k.h);
     ctx.restore();
 }
 
@@ -427,6 +444,7 @@ function gambarStatus() {
 
 function gambar(now) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;    // gambar tetap tajam, tanpa blur
     ctx.fillStyle = '#07080d';
     ctx.fillRect(0, 0, W, H);
 
@@ -439,15 +457,15 @@ function gambar(now) {
         return;
     }
 
-    const lebar = PX_AREA * kamera.skala;
     if (mode === 'bangun') {
+        const k = kotakLayar(0, 0, AREA, AREA);
         ctx.fillStyle = 'rgba(15,18,28,0.9)';
-        ctx.fillRect(toSX(0), toSY(0), lebar, lebar);
+        ctx.fillRect(k.x, k.y, k.w, k.h);
         gambarKisi();
     }
     for (const c of comps) gambarSprite(c.id, c.rot, c.ox, c.oy, 1);
     if (mode === 'bangun') {
-        gambarBatas(lebar);
+        gambarBatas();
         gambarGhost();
         gambarHologram(now);
         gambarHUD();
