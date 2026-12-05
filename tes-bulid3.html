@@ -3,13 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Build Stasiun</title>
+<title>Build Stasiun & Kapal</title>
 <style>
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
 canvas#kanvas{position:fixed;inset:0;display:block;touch-action:none}
 #bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:rgba(0,0,0,0.7)}
 #mode{position:fixed;top:8px;right:8px;font:14px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:6px 10px;border-radius:4px;min-width:64px}
+#tema{position:fixed;inset:0;background:rgba(0,0,0,0.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:5}
+#tema h3{margin:0 0 8px;font:16px monospace}
 button{font:14px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;min-width:56px;border-radius:4px;cursor:pointer}
 button.aktif{background:rgba(253,224,71,0.35)}
 button:disabled{opacity:0.35}
@@ -20,26 +22,47 @@ button:disabled{opacity:0.35}
 <canvas id="kanvas"></canvas>
 <button id="mode">UJI</button>
 <div id="bilah"></div>
+<div id="tema" class="sembunyi"></div>
 
 <script>
 // ==========================================
-// 1. KONFIGURASI
+// 1. KONFIGURASI TEMA
 // ==========================================
 const C = 16;                        // 1 sel = 16 x 16 px = 16 m
-const AREA = 500;                    // area build 500 x 500 sel
-const PUSAT = AREA / 2;              // pusat area di sel 250
-const PX_AREA = AREA * C;            // 8000 px dunia
-const SPRITE = 1024;                 // ukuran gambar sumber
 const ZOOM_MIN = 0.04, ZOOM_MAKS = 4, ZOOM_LANGKAH = 1.25;
 const HOLO_MS = 2000;
 const RIWAYAT_MAKS = 60;
 
-const FILE = {
-    inti: 'intistasiun-1024x1024px.png',
-    sudut: 'sudutstasiun-1024x1024px.png',
-    sisi: 'sisistasiun-1024x1024px.png'
+// Setiap tema adalah paket data. Menambah tema cukup menambah entri di sini.
+//   area      : ukuran kanvas build dalam sel (area x area)
+//   file      : nama gambar per bagian
+//   bentuk    : bagian yang bisa ditaruh pemain
+//   permanen  : bagian yang langsung muncul di tengah dan tidak bisa dihapus
+const TEMA = {
+    stasiun: {
+        nama: 'Stasiun',
+        area: 500,
+        file: {
+            inti: 'intistasiun-1024x1024px.png',
+            sudut: 'sudutstasiun-1024x1024px.png',
+            sisi: 'sisistasiun-1024x1024px.png'
+        },
+        bentuk: ['sudut', 'sisi'],
+        permanen: ['inti']
+    },
+    kruiser: {
+        nama: 'Kruiser',
+        area: 70,
+        file: {
+            kerangka: 'kerangkakruiser-384x528px.png',
+            inti: 'intikruiser-384x528px.png',
+            sel: 'sel-16x16px.png'
+        },
+        bentuk: ['sel'],
+        permanen: ['kerangka', 'inti']
+    }
 };
-const NAMA = { sudut: 'Sudut', sisi: 'Sisi' };
+const NAMA = { sudut: 'Sudut', sisi: 'Sisi', sel: 'Sel' };
 const WARNA_OK = 'rgba(74,222,128,0.45)';
 const WARNA_GAGAL = 'rgba(248,113,113,0.45)';
 
@@ -48,18 +71,28 @@ const WARNA_GAGAL = 'rgba(248,113,113,0.45)';
 // ==========================================
 const kanvas = document.getElementById('kanvas');
 const ctx = kanvas.getContext('2d');
-const kamera = { x: PX_AREA / 2, y: PX_AREA / 2, skala: 0.1 };  // skala = px layar per px dunia
-const bentuk = {};          // nama -> { rot: [4 bentuk] } atau { galat }
-let comps = [];             // { id, ox, oy, rot }
+const bilah = document.getElementById('bilah');
+const tombolMode = document.getElementById('mode');
+const panelTema = document.getElementById('tema');
+
+let temaId = 'stasiun';
+let T = TEMA.stasiun;
+let AREA, PX_AREA, PUSAT;
+function setArea() { AREA = T.area; PX_AREA = AREA * C; PUSAT = AREA / 2; }
+setArea();
+
+const kamera = { x: 0, y: 0, skala: 0.1 };   // skala = px layar per px dunia
+let bentuk = {};            // nama -> { rot: [4 bentuk], fw, fh, minI, minJ } atau { galat }
+let comps = [];             // { id, ox, oy, rot, permanen? }
 let occ = new Map();        // "i,j" -> indeks di comps
 let riwayat = [];
 let mode = 'bangun';        // 'bangun' | 'uji'
-let alat = null;            // null | 'sudut' | 'sisi' | 'hapus'
+let alat = null;            // null | nama bentuk | 'hapus'
 let rotSiap = 0;            // 0..3 = 0, 90, 180, 270 derajat
 let holoAlat = null, holoSampai = 0, holoPos = null;
 let ptrs = new Map();
 let aksi = null;            // 'tempat' | 'hapus' | 'pan' | 'pinch'
-let kursor = null;          // sel di bawah jari
+let kursor = null;
 let terakhirSel = null;
 let sudahSnap = false;
 let pinch = null;
@@ -67,6 +100,8 @@ let siapAset = false;
 let galatAset = '';
 let galatRun = '';
 let W = 0, H = 0;
+let muatTok = 0;
+let tombolDom = {};
 
 const kunci = (i, j) => i + ',' + j;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -90,9 +125,7 @@ function posisi(e) {
     const r = kanvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
-
-// Kotak di layar dengan tepi dibulatkan ke piksel. Bentuk yang bersebelahan jadi pas.
-// (ox, oy) dalam sel, w dan h dalam sel.
+// Kotak layar dengan tepi dibulatkan ke piksel, supaya bentuk yang bersebelahan pas
 function kotakLayar(ox, oy, w, h) {
     const x0 = Math.round(toSX(ox * C));
     const y0 = Math.round(toSY(oy * C));
@@ -104,21 +137,22 @@ function kotakLayar(ox, oy, w, h) {
 // ==========================================
 // 4. BACA BENTUK DARI GAMBAR
 // ==========================================
-// Sel terisi jika ada piksel tampak (alpha > 0) di dalam kotak 16 x 16 px.
-// Empat rotasi dibuat dari gambar yang sama, jadi preview dan hasil tempel selalu sama.
+// Sel terisi jika ada piksel tampak di dalam kotak 16 x 16 px.
+// Ukuran diambil dari gambar itu sendiri, jadi tiap tema bisa punya ukuran berbeda.
 function siapkanBentuk(img) {
+    const SW = img.naturalWidth, SH = img.naturalHeight;
     const full = document.createElement('canvas');
-    full.width = SPRITE; full.height = SPRITE;
+    full.width = SW; full.height = SH;
     const gf = full.getContext('2d');
     gf.imageSmoothingEnabled = false;
-    gf.drawImage(img, 0, 0, SPRITE, SPRITE);
-    const d = gf.getImageData(0, 0, SPRITE, SPRITE).data;
+    gf.drawImage(img, 0, 0);
+    const d = gf.getImageData(0, 0, SW, SH).data;
 
     const kotak = new Set();
     let minI = Infinity, minJ = Infinity, maksI = -1, maksJ = -1;
-    for (let j = 0; j < SPRITE; j++) {
-        for (let i = 0; i < SPRITE; i++) {
-            if (d[(j * SPRITE + i) * 4 + 3] > 0) {
+    for (let j = 0; j < SH; j++) {
+        for (let i = 0; i < SW; i++) {
+            if (d[(j * SW + i) * 4 + 3] > 0) {
                 const ci = i >> 4, cj = j >> 4;
                 kotak.add(ci + ',' + cj);
                 if (ci < minI) minI = ci;
@@ -149,7 +183,11 @@ function siapkanBentuk(img) {
         rot.push(cur);
         cur = putarBentuk(cur);
     }
-    return { rot };
+    return {
+        rot,
+        fw: Math.ceil(SW / C), fh: Math.ceil(SH / C),   // ukuran bingkai asli dalam sel
+        minI, minJ                                       // posisi bagian di dalam bingkai
+    };
 }
 
 // Putar 90 derajat searah jarum jam: sel (i, j) -> (h-1-j, i)
@@ -168,18 +206,18 @@ function putarBentuk(s) {
     };
 }
 
-function muatBentuk(nama, file) {
+function muatBentuk(target, nama, file) {
     return new Promise(res => {
         const img = new Image();
         img.onload = () => {
             try {
-                bentuk[nama] = siapkanBentuk(img);
+                target[nama] = siapkanBentuk(img);
             } catch (err) {
-                bentuk[nama] = { galat: nama + ': gagal dibaca. Buka lewat hosting yang sama dengan gambar' };
+                target[nama] = { galat: nama + ': gagal dibaca. Buka lewat hosting yang sama dengan gambar' };
             }
             res();
         };
-        img.onerror = () => { bentuk[nama] = { galat: 'File tidak ditemukan: ' + file }; res(); };
+        img.onerror = () => { target[nama] = { galat: 'File tidak ditemukan: ' + file }; res(); };
         img.src = file;
     });
 }
@@ -216,6 +254,20 @@ function anchor(id, pos, rot) {
     return { ox: pos.i - Math.floor(s.w / 2), oy: pos.j - Math.floor(s.h / 2) };
 }
 
+// Komponen permanen dipasang di tengah bingkai, dengan posisi relatif bagiannya
+function pasangPermanen() {
+    const pertama = bentuk[T.permanen[0]];
+    const F = {
+        x: Math.round(PUSAT - pertama.fw / 2),
+        y: Math.round(PUSAT - pertama.fh / 2)
+    };
+    comps = T.permanen.map(n => {
+        const b = bentuk[n];
+        return { id: n, ox: F.x + b.minI, oy: F.y + b.minJ, rot: 0, permanen: true };
+    });
+    bangunOcc();
+}
+
 function simpan() {
     riwayat.push(comps.map(c => ({ ...c })));
     if (riwayat.length > RIWAYAT_MAKS) riwayat.shift();
@@ -238,7 +290,7 @@ function taruh(id, ox, oy, rot) {
 function hapusDi(i, j) {
     const idx = occ.get(kunci(i, j));
     if (idx === undefined) return;
-    if (comps[idx].id === 'inti') return;
+    if (comps[idx].permanen) return;
     if (!sudahSnap) { simpan(); sudahSnap = true; }
     comps.splice(idx, 1);
     bangunOcc();
@@ -261,10 +313,10 @@ function sapuGaris(a, b) {
 }
 
 function kosongkan() {
-    if (comps.length <= 1) return;
-    if (!confirm('Hapus semua komponen? Inti tetap.')) return;
+    if (!comps.some(c => !c.permanen)) return;
+    if (!confirm('Hapus semua komponen? Komponen permanen tetap.')) return;
     simpan();
-    comps = comps.filter(c => c.id === 'inti');
+    comps = comps.filter(c => c.permanen);
     bangunOcc();
 }
 
@@ -275,7 +327,7 @@ function statusGhost() {
 }
 
 // ==========================================
-// 6. TOMBOL ALAT
+// 6. TOMBOL ALAT DAN PUTAR
 // ==========================================
 function pilihAlat(id) {
     if (id !== 'hapus' && !(bentuk[id] && bentuk[id].rot)) return;
@@ -284,7 +336,7 @@ function pilihAlat(id) {
 }
 
 function putarSiap() {
-    if (alat !== 'sudut' && alat !== 'sisi') return;
+    if (!T.bentuk.includes(alat)) return;
     rotSiap = (rotSiap + 1) % 4;
     holoAlat = alat;
     holoPos = kursor ? { ...kursor } : null;
@@ -319,7 +371,115 @@ function fitUji() {
 }
 
 // ==========================================
-// 8. GAMBAR
+// 8. GANTI TEMA
+// ==========================================
+function bukaTema() {
+    panelTema.innerHTML = '<h3>Pilih tema</h3>';
+    for (const id in TEMA) {
+        const b = document.createElement('button');
+        b.textContent = TEMA[id].nama + (id === temaId ? ' (aktif)' : '');
+        b.addEventListener('click', () => gantiTema(id));
+        panelTema.appendChild(b);
+    }
+    const batal = document.createElement('button');
+    batal.textContent = 'Batal';
+    batal.addEventListener('click', tutupTema);
+    panelTema.appendChild(batal);
+    panelTema.classList.remove('sembunyi');
+}
+function tutupTema() {
+    panelTema.classList.add('sembunyi');
+}
+
+function gantiTema(id) {
+    tutupTema();
+    if (id === temaId) return;
+    if (comps.some(c => !c.permanen) && !confirm('Ganti tema? Desain sekarang akan dihapus.')) return;
+    muatTema(id);
+}
+
+// Memuat tema: ganti ukuran kanvas, muat gambar, pasang komponen permanen, lalu siapkan bilah
+function muatTema(id) {
+    const tok = ++muatTok;
+    temaId = id;
+    T = TEMA[id];
+    setArea();
+    siapAset = false;
+    galatAset = '';
+    comps = [];
+    occ = new Map();
+    riwayat = [];
+    alat = null;
+    aksi = null;
+    holoSampai = 0;
+    ptrs.clear();
+    pinch = null;
+    mode = 'bangun';
+    bilah.classList.remove('sembunyi');
+    tombolMode.textContent = 'UJI';
+
+    const hasil = {};
+    return Promise.all(Object.entries(T.file).map(([k, f]) => muatBentuk(hasil, k, f))).then(() => {
+        if (tok !== muatTok) return;          // ada tema lain yang dimuat setelahnya
+        bentuk = hasil;
+        const galat = Object.values(bentuk).find(b => b.galat);
+        if (galat) { galatAset = galat.galat; buildBilah(); return; }
+        pasangPermanen();
+        fitBuild();
+        siapAset = true;
+        buildBilah();
+    });
+}
+
+// ==========================================
+// 9. BILAH TOMBOL
+// ==========================================
+function buildBilah() {
+    bilah.innerHTML = '';
+    tombolDom = {};
+    const daftar = [{ id: 'geser', label: 'Geser', aksi: () => { alat = null; aksi = null; } }];
+    for (const n of T.bentuk) daftar.push({ id: n, label: NAMA[n], aksi: () => pilihAlat(n) });
+    daftar.push(
+        { id: 'putar', label: '↻ Putar', aksi: putarSiap },
+        { id: 'hapus', label: 'Hapus', aksi: () => pilihAlat('hapus') },
+        { id: 'undo', label: 'Undo', aksi: undo },
+        { id: 'kosong', label: 'Kosong', aksi: kosongkan },
+        { id: 'tema', label: 'Tema', aksi: bukaTema },
+        { id: 'zin', label: '+', aksi: () => ubahZoom(1) },
+        { id: 'zout', label: '−', aksi: () => ubahZoom(-1) }
+    );
+    for (const t of daftar) {
+        const b = document.createElement('button');
+        b.textContent = t.label;
+        b.addEventListener('click', () => { t.aksi(); perbaruiTombol(); });
+        tombolDom[t.id] = b;
+        bilah.appendChild(b);
+    }
+    perbaruiTombol();
+}
+
+function perbaruiTombol() {
+    for (const n of T.bentuk) {
+        if (tombolDom[n]) tombolDom[n].classList.toggle('aktif', alat === n);
+    }
+    if (tombolDom.geser) tombolDom.geser.classList.toggle('aktif', alat === null);
+    if (tombolDom.hapus) tombolDom.hapus.classList.toggle('aktif', alat === 'hapus');
+    if (tombolDom.putar) tombolDom.putar.disabled = !T.bentuk.includes(alat);
+}
+
+tombolMode.addEventListener('click', () => {
+    mode = mode === 'bangun' ? 'uji' : 'bangun';
+    alat = null;
+    aksi = null;
+    holoSampai = 0;
+    if (mode === 'uji') fitUji(); else fitBuild();
+    tombolMode.textContent = mode === 'bangun' ? 'UJI' : 'EDIT';
+    bilah.classList.toggle('sembunyi', mode === 'uji');
+    perbaruiTombol();
+});
+
+// ==========================================
+// 10. GAMBAR
 // ==========================================
 function gambarSprite(id, rot, ox, oy, alpha) {
     const s = bentuk[id].rot[rot];
@@ -363,7 +523,7 @@ function gambarBatas() {
     ctx.restore();
 }
 
-// Bayangan saat tempat. Merah kalau tidak bisa ditaruh.
+// Bayangan saat menaruh. Merah kalau tidak bisa ditaruh.
 function gambarGhost() {
     const g = statusGhost();
     if (!g) return;
@@ -378,7 +538,7 @@ function gambarGhost() {
     ctx.restore();
 }
 
-// Hologram 2 detik setelah diputar. Hilang saat mulai tempat.
+// Hologram 2 detik setelah diputar. Hilang saat mulai menaruh.
 function gambarHologram(now) {
     if (now > holoSampai || !holoAlat || aksi === 'tempat') return;
     const pos = holoPos || { i: PUSAT, j: PUSAT };
@@ -393,20 +553,18 @@ function gambarHologram(now) {
 }
 
 function gambarHUD() {
-    const hitung = { sudut: 0, sisi: 0 };
-    for (const c of comps) if (c.id in hitung) hitung[c.id]++;
+    const buatan = comps.filter(c => !c.permanen).length;
     const baris = [
+        `Tema: ${T.nama}`,
         `Mode: ${mode === 'bangun' ? 'BUILD' : 'UJI'}`,
         `Alat: ${alat ? (alat === 'hapus' ? 'Hapus' : NAMA[alat]) : 'Geser'}`,
         `Putar: ${rotSiap * 90}°`,
-        `Sudut: ${hitung.sudut}   Sisi: ${hitung.sisi}`,
+        `Komponen: ${buatan}`,
         `Sel terpakai: ${occ.size}`,
         `Area: ${AREA} x ${AREA} sel`,
         `Zoom: ${kamera.skala.toFixed(2)}`
     ];
-    for (const n in FILE) {
-        if (bentuk[n] && bentuk[n].galat) baris.push('Galat: ' + bentuk[n].galat);
-    }
+    if (galatAset) baris.push('Galat: ' + galatAset);
     ctx.save();
     ctx.font = '13px monospace';
     ctx.textAlign = 'left';
@@ -444,7 +602,7 @@ function gambarStatus() {
 
 function gambar(now) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = false;    // gambar tetap tajam, tanpa blur
+    ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#07080d';
     ctx.fillRect(0, 0, W, H);
 
@@ -453,7 +611,7 @@ function gambar(now) {
         ctx.font = '14px monospace';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        ctx.fillText(galatAset || 'Memuat aset...', 12, 12);
+        ctx.fillText(galatAset || 'Memuat tema...', 12, 12);
         return;
     }
 
@@ -496,7 +654,7 @@ function loop(now) {
 }
 
 // ==========================================
-// 9. INPUT
+// 11. INPUT
 // ==========================================
 kanvas.addEventListener('pointerdown', e => {
     e.preventDefault();
@@ -573,52 +731,7 @@ kanvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 // ==========================================
-// 10. BILAH DAN MODE
-// ==========================================
-const bilah = document.getElementById('bilah');
-const tombolMode = document.getElementById('mode');
-const tombolDom = {};
-
-const DAFTAR = [
-    { id: 'geser', label: 'Geser', aksi: () => { alat = null; aksi = null; } },
-    { id: 'sudut', label: 'Sudut', aksi: () => pilihAlat('sudut') },
-    { id: 'sisi', label: 'Sisi', aksi: () => pilihAlat('sisi') },
-    { id: 'putar', label: '↻ Putar', aksi: putarSiap },
-    { id: 'hapus', label: 'Hapus', aksi: () => pilihAlat('hapus') },
-    { id: 'undo', label: 'Undo', aksi: undo },
-    { id: 'kosong', label: 'Kosong', aksi: kosongkan },
-    { id: 'zin', label: '+', aksi: () => ubahZoom(1) },
-    { id: 'zout', label: '−', aksi: () => ubahZoom(-1) }
-];
-DAFTAR.forEach(t => {
-    const b = document.createElement('button');
-    b.textContent = t.label;
-    b.addEventListener('click', () => { t.aksi(); perbaruiTombol(); });
-    tombolDom[t.id] = b;
-    bilah.appendChild(b);
-});
-
-function perbaruiTombol() {
-    tombolDom.geser.classList.toggle('aktif', alat === null);
-    tombolDom.sudut.classList.toggle('aktif', alat === 'sudut');
-    tombolDom.sisi.classList.toggle('aktif', alat === 'sisi');
-    tombolDom.hapus.classList.toggle('aktif', alat === 'hapus');
-    tombolDom.putar.disabled = !(alat === 'sudut' || alat === 'sisi');
-}
-
-tombolMode.addEventListener('click', () => {
-    mode = mode === 'bangun' ? 'uji' : 'bangun';
-    alat = null;
-    aksi = null;
-    holoSampai = 0;
-    if (mode === 'uji') fitUji(); else fitBuild();
-    tombolMode.textContent = mode === 'bangun' ? 'UJI' : 'EDIT';
-    bilah.classList.toggle('sembunyi', mode === 'uji');
-    perbaruiTombol();
-});
-
-// ==========================================
-// 11. MULAI
+// 12. MULAI
 // ==========================================
 ukuranUlang();
 window.addEventListener('resize', () => {
@@ -626,21 +739,7 @@ window.addEventListener('resize', () => {
     if (mode === 'bangun' && siapAset) fitBuild();
 });
 
-Promise.all(Object.entries(FILE).map(([k, f]) => muatBentuk(k, f))).then(() => {
-    if (!bentuk.inti.rot) { galatAset = bentuk.inti.galat; return; }
-    siapAset = true;
-    const inti = bentuk.inti.rot[0];
-    comps = [{
-        id: 'inti',
-        ox: Math.round(PUSAT - inti.w / 2),
-        oy: Math.round(PUSAT - inti.h / 2),
-        rot: 0
-    }];
-    bangunOcc();
-    fitBuild();
-});
-
-perbaruiTombol();
+muatTema('stasiun');
 requestAnimationFrame(loop);
 </script>
 </body>
