@@ -8,11 +8,11 @@
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
 canvas#kanvas{position:fixed;inset:0;display:block;touch-action:none}
-#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:rgba(0,0,0,0.7)}
+#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:4px;justify-content:center;padding:6px;background:rgba(0,0,0,0.7)}
 #mode{position:fixed;top:8px;right:8px;font:14px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:6px 10px;border-radius:4px;min-width:64px}
 #tema{position:fixed;inset:0;background:rgba(0,0,0,0.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:5}
 #tema h3{margin:0 0 8px;font:16px monospace}
-button{font:14px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;min-width:56px;border-radius:4px;cursor:pointer}
+button{font:12px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:6px 8px;border-radius:4px;cursor:pointer}
 button.aktif{background:rgba(253,224,71,0.35)}
 button:disabled{opacity:0.35}
 .sembunyi{display:none !important}
@@ -35,14 +35,15 @@ const RIWAYAT_MAKS = 60;
 const PESAN_MS = 2000;
 const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const MAKS_PENDORONG_SISI = 5;
+const PENDORONG = ['pendorong32x48', 'pendorong16x32'];
 
 // Setiap tema adalah paket data.
-//   area      : ukuran kanvas build dalam sel (area x area)
-//   hubung    : true = semua sel harus terhubung ke bagian permanen lewat sisi
-//   file      : nama gambar per bagian
-//   bentuk    : bagian yang bisa ditaruh pemain
-//   permanen  : bagian yang langsung muncul di tengah dan tidak bisa dihapus
-//   aturan    : aturan tambahan per bentuk (fungsi yang mengembalikan alasan, atau null)
+//   area     : ukuran kanvas build dalam sel (area x area)
+//   hubung   : true = semua bagian harus menempel ke struktur lewat sisi
+//   file     : nama gambar per bagian
+//   bentuk   : bagian yang bisa ditaruh pemain
+//   permanen : bagian yang langsung muncul di tengah dan tidak bisa dihapus
+//   aturan   : aturan tambahan per bentuk (mengembalikan alasan, atau null)
 const TEMA = {
     stasiun: {
         nama: 'Stasiun',
@@ -64,25 +65,47 @@ const TEMA = {
         file: {
             kerangka: 'kerangkakruiser-384x528px.png',
             inti: 'intikruiser-384x528px.png',
-            sel: 'sel-16x16px.png',
-            miringkiri: 'selmiringkiri-16x48px.png',
-            miringkanan: 'selmiringkanan-16x48px.png',
-            pendorong: 'pendorong-32x48px.png',
-            pendorongsamping: 'pendorongsamping-16x16px.png'
+            sel16x16: 'sel-16x16px.png',
+            sel16x48: 'sel-16x48px.png',
+            miringkiri16x48: 'selmiringkiri-16x48px.png',
+            miringkanan16x48: 'selmiringkanan-16x48px.png',
+            miringkiri32x96: 'selmiringkiri-32x96px.png',
+            miringkanan32x96: 'selmiringkanan-32x96px.png',
+            pendorong32x48: 'pendorong-32x48px.png',
+            pendorong16x32: 'pendorong-16x32px.png',
+            samping16x16: 'pendorongsamping-16x16px.png'
         },
-        bentuk: ['sel', 'miringkiri', 'miringkanan', 'pendorong', 'pendorongsamping'],
+        bentuk: [
+            'sel16x16', 'sel16x48',
+            'miringkiri16x48', 'miringkanan16x48',
+            'miringkiri32x96', 'miringkanan32x96',
+            'pendorong32x48', 'pendorong16x32', 'samping16x16'
+        ],
         permanen: ['kerangka', 'inti'],
         aturan: {
-            pendorong: aturanPendorong,
-            miringkiri: aturanSelMiring,
-            miringkanan: aturanSelMiring
+            pendorong32x48: aturanPendorong,
+            pendorong16x32: aturanPendorong,
+            miringkiri16x48: aturanSelMiring,
+            miringkanan16x48: aturanSelMiring,
+            miringkiri32x96: aturanSelMiring,
+            miringkanan32x96: aturanSelMiring
         }
     }
 };
+
 const NAMA = {
-    sudut: 'Sudut', sisi: 'Sisi', sel: 'Sel',
-    miringkiri: 'Miring Kiri', miringkanan: 'Miring Kanan',
-    pendorong: 'Pendorong', pendorongsamping: 'Samping'
+    sudut: 'Sudut',
+    sisi: 'Sisi',
+    inti: 'Inti',
+    sel16x16: 'Sel 16x16px',
+    sel16x48: 'Sel 16x48px',
+    miringkiri16x48: 'Miring Kiri 16x48px',
+    miringkanan16x48: 'Miring Kanan 16x48px',
+    miringkiri32x96: 'Miring Kiri 32x96px',
+    miringkanan32x96: 'Miring Kanan 32x96px',
+    pendorong32x48: 'Pendorong 32x48px',
+    pendorong16x32: 'Pendorong 16x32px',
+    samping16x16: 'Samping 16x16px'
 };
 const WARNA_OK = 'rgba(74,222,128,0.45)';
 const WARNA_GAGAL = 'rgba(248,113,113,0.45)';
@@ -160,7 +183,7 @@ function kotakLayar(ox, oy, w, h) {
 // 4. BACA BENTUK DARI GAMBAR
 // ==========================================
 // Sel terisi jika ada piksel tampak di dalam kotak 16 x 16 px.
-// Ukuran diambil dari gambar itu sendiri, jadi tiap tema bisa punya ukuran berbeda.
+// Sisi datar dibaca dari gambar: sisi yang garis tepinya terisi hampir penuh.
 function siapkanBentuk(img) {
     const SW = img.naturalWidth, SH = img.naturalHeight;
     const full = document.createElement('canvas');
@@ -172,9 +195,14 @@ function siapkanBentuk(img) {
 
     const kotak = new Set();
     let minI = Infinity, minJ = Infinity, maksI = -1, maksJ = -1;
+    let pminX = Infinity, pminY = Infinity, pmaxX = -1, pmaxY = -1;
     for (let j = 0; j < SH; j++) {
         for (let i = 0; i < SW; i++) {
             if (d[(j * SW + i) * 4 + 3] > 0) {
+                if (i < pminX) pminX = i;
+                if (j < pminY) pminY = j;
+                if (i > pmaxX) pmaxX = i;
+                if (j > pmaxY) pmaxY = j;
                 const ci = i >> 4, cj = j >> 4;
                 kotak.add(ci + ',' + cj);
                 if (ci < minI) minI = ci;
@@ -199,8 +227,10 @@ function siapkanBentuk(img) {
         cells.push([i - minI, j - minJ]);
     }
 
+    const flat = sisiDatarPiksel(d, SW, pminX, pminY, pmaxX, pmaxY);
+
     const rot = [];
-    let cur = { w, h, cells, canvas: crop };
+    let cur = { w, h, cells, canvas: crop, flat };
     for (let r = 0; r < 4; r++) {
         rot.push(cur);
         cur = putarBentuk(cur);
@@ -212,7 +242,26 @@ function siapkanBentuk(img) {
     };
 }
 
-// Putar 90 derajat searah jarum jam: sel (i, j) -> (h-1-j, i)
+// Sisi datar = tepi bbox yang hampir seluruhnya terisi piksel (minimal 90%)
+function sisiDatarPiksel(d, SW, x0, y0, x1, y1) {
+    const ada = (x, y) => d[(y * SW + x) * 4 + 3] > 0;
+    const flat = [];
+    let n = 0, t = 0;
+    for (let y = y0; y <= y1; y++) { t++; if (ada(x1, y)) n++; }
+    if (n >= 0.9 * t) flat.push([1, 0]);            // sisi kanan
+    n = 0; t = 0;
+    for (let y = y0; y <= y1; y++) { t++; if (ada(x0, y)) n++; }
+    if (n >= 0.9 * t) flat.push([-1, 0]);           // sisi kiri
+    n = 0; t = 0;
+    for (let x = x0; x <= x1; x++) { t++; if (ada(x, y1)) n++; }
+    if (n >= 0.9 * t) flat.push([0, 1]);            // sisi bawah
+    n = 0; t = 0;
+    for (let x = x0; x <= x1; x++) { t++; if (ada(x, y0)) n++; }
+    if (n >= 0.9 * t) flat.push([0, -1]);           // sisi atas
+    return flat;
+}
+
+// Putar 90 derajat searah jarum jam: sel (i, j) -> (h-1-j, i), arah (dx, dy) -> (-dy, dx)
 function putarBentuk(s) {
     const c = document.createElement('canvas');
     c.width = s.h * C; c.height = s.w * C;
@@ -224,7 +273,8 @@ function putarBentuk(s) {
         w: s.h,
         h: s.w,
         cells: s.cells.map(([i, j]) => [s.h - 1 - j, i]),
-        canvas: c
+        canvas: c,
+        flat: s.flat.map(([dx, dy]) => [-dy, dx])
     };
 }
 
@@ -264,7 +314,7 @@ function intiAktif() {
     return { ox: c.ox, oy: c.oy, w: s.w, h: s.h };
 }
 
-// Sel baru dianggap menempel jika ada sisi yang bersentuhan dengan sel yang sudah ada
+// Sel baru dianggap menempel jika ada sisi yang bersentuhan dengan bagian yang sudah ada
 function menempelStruktur(s, ox, oy) {
     for (const [x, y] of s.cells) {
         for (const [dx, dy] of DIR4) {
@@ -274,18 +324,18 @@ function menempelStruktur(s, ox, oy) {
     return false;
 }
 
-// Aturan pendorong utama: di bawah inti dan tidak sejajar, maksimal 5 per sisi
+// Pendorong utama dan samping: harus di bawah inti (tidak sejajar), maksimal 5 per sisi gabungan
 function aturanPendorong(s, ox, oy) {
     const inti = intiAktif();
     if (!inti) return null;
-    if (oy <= inti.oy + inti.h - 1) return 'pendorong harus di bawah inti';
+    const bawahInti = inti.oy + inti.h - 1;
+    if (oy <= bawahInti) return 'pendorong harus di bawah inti';
     const icx = inti.ox + inti.w / 2;
-    const cx = ox + s.w / 2;
-    const sisi = cx < icx ? 'kiri' : 'kanan';
+    const sisi = (ox + s.w / 2) < icx ? 'kiri' : 'kanan';
     let n = 0;
     for (const c of comps) {
-        if (c.id !== 'pendorong') continue;
-        const cs = bentuk.pendorong.rot[c.rot];
+        if (!PENDORONG.includes(c.id)) continue;
+        const cs = bentuk[c.id].rot[c.rot];
         const ccx = c.ox + cs.w / 2;
         if ((ccx < icx ? 'kiri' : 'kanan') === sisi) n++;
     }
@@ -293,14 +343,20 @@ function aturanPendorong(s, ox, oy) {
     return null;
 }
 
-// Aturan sel miring: setidaknya satu dari dua sisi datarnya harus menempel.
-// Sisi datar = sisi yang tegak lurus sumbu panjang bentuk.
+// Apakah sel tepi (x, y) berada di sisi yang dimaksud
+function tepiSel(s, x, y, dx, dy) {
+    if (dx === 1) return x === s.w - 1;
+    if (dx === -1) return x === 0;
+    if (dy === 1) return y === s.h - 1;
+    return y === 0;
+}
+
+// Sel miring: setidaknya satu sisi datarnya harus menempel. Sisi miring tidak dihitung.
 function aturanSelMiring(s, ox, oy) {
-    const arah = s.h > s.w ? [[-1, 0], [1, 0]] : [[0, -1], [0, 1]];
-    const relatif = new Set(s.cells.map(([x, y]) => kunci(x, y)));
+    if (!s.flat || s.flat.length === 0) return null;
     for (const [x, y] of s.cells) {
-        for (const [dx, dy] of arah) {
-            if (relatif.has(kunci(x + dx, y + dy))) continue;   // sisi di dalam bentuk sendiri
+        for (const [dx, dy] of s.flat) {
+            if (!tepiSel(s, x, y, dx, dy)) continue;
             if (occ.has(kunci(ox + x + dx, oy + y + dy))) return null;
         }
     }
@@ -332,6 +388,26 @@ function semuaTerhubung(list) {
     }
     return list.every(c => c.permanen ||
         bentuk[c.id].rot[c.rot].cells.some(([x, y]) => seen.has(kunci(c.ox + x, c.oy + y))));
+}
+
+// Cek daftar sisa setelah penghapusan. Aturan yang bergantung pada sel lain ikut dicek ulang.
+function cekSisaValid(sisa) {
+    if (!T.hubung) return true;
+    if (!semuaTerhubung(sisa)) return false;
+    const simpanOcc = occ;
+    const o = new Map();
+    sisa.forEach((c, idx) => {
+        for (const [x, y] of bentuk[c.id].rot[c.rot].cells) o.set(kunci(c.ox + x, c.oy + y), idx);
+    });
+    occ = o;
+    let ok = true;
+    for (const c of sisa) {
+        if (c.permanen || !c.id.startsWith('miring')) continue;
+        const s = bentuk[c.id].rot[c.rot];
+        if (aturanSelMiring(s, c.ox, c.oy)) { ok = false; break; }
+    }
+    occ = simpanOcc;
+    return ok;
 }
 
 // null = boleh. Selain itu alasannya.
@@ -398,15 +474,13 @@ function hapusDi(i, j) {
     const idx = occ.get(kunci(i, j));
     if (idx === undefined) return;
     if (comps[idx].permanen) return;
-    if (T.hubung) {
-        const sisa = comps.filter((_, k) => k !== idx);
-        if (!semuaTerhubung(sisa)) {
-            tampilPesan('Tidak bisa dihapus: bagian lain akan menggantung');
-            return;
-        }
+    const sisa = comps.filter((_, k) => k !== idx);
+    if (!cekSisaValid(sisa)) {
+        tampilPesan('Tidak bisa dihapus: ada bagian yang jadi menggantung');
+        return;
     }
     if (!sudahSnap) { simpan(); sudahSnap = true; }
-    comps.splice(idx, 1);
+    comps = sisa;
     bangunOcc();
 }
 
@@ -834,9 +908,7 @@ function lepas(e, batal) {
     if (aksi === 'tempat' && !batal && alat) {
         const pos = selDari(p.x, p.y);
         const { ox, oy } = anchor(alat, pos, rotSiap);
-        if (!taruh(alat, ox, oy, rotSiap)) {
-            // Penolakan sudah terlihat di guide. Pesan tambahan hanya kalau ghost merah.
-        }
+        taruh(alat, ox, oy, rotSiap);
     }
     aksi = null;
     pinch = null;
