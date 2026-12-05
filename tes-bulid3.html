@@ -57,7 +57,8 @@ const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const MAKS_PENDORONG_SISI = 5;
 const PENDORONG = ['pendorong32x48', 'pendorong16x32'];
 const FILE_DAFTAR = 'daftar-kapal.json';
-const VERSI_DESAIN = 1;
+const VERSI_DESAIN = 2;
+const MIN_KOSONG = 4;                // ruang kosong sepanjang ini atau lebih ditulis "kosong xN", selebihnya "."
 
 // Setiap tema adalah paket data.
 //   area     : ukuran kanvas build dalam sel (area x area)
@@ -491,10 +492,10 @@ function aturanSelMiring(c, occF) {
 // ==========================================
 // Membuat grup penaruhan: bagian asli, dan pasangan cerminnya kalau cermin menyala.
 // Bagian yang bayangannya identik dengan dirinya sendiri tidak digandakan.
-function buatGrup(id, ox, oy, rot) {
+function buatGrup(id, ox, oy, rot, pakaiCermin = cerminOn) {
     const A = { id, ox, oy, rot, flip: false, gid: null };
     const grup = [A];
-    if (cerminOn) {
+    if (pakaiCermin) {
         const s = sh(A);
         const B = { id, ox: AREA - ox - s.w, oy, rot, flip: true, gid: null };
         const ka = selAbsolut(A).map(([i, j]) => kunci(i, j)).sort().join(';');
@@ -757,29 +758,77 @@ function gantiTema(id) {
 // ==========================================
 // 10. VALIDASI, SALIN, DAN IMPOR DESAIN
 // ==========================================
-// Mengembalikan pesan galat, atau null kalau desain valid
+// Mengembalikan pesan galat, atau null kalau desain valid. Versi 1 dan 2 sama-sama diterima.
 function validasiDesain(o) {
     if (!o || typeof o !== 'object') return 'Isi bukan desain';
-    if (o.versi !== VERSI_DESAIN) return 'Versi desain tidak dikenal';
+    if (o.versi !== 1 && o.versi !== 2) return 'Versi desain tidak dikenal';
     if (!TEMA[o.tema]) return 'Tema tidak dikenal: ' + o.tema;
-    if (!Array.isArray(o.komponen)) return 'Daftar komponen tidak ada';
+    if (o.area !== undefined && o.area !== TEMA[o.tema].area) return 'Ukuran kanvas tidak cocok dengan tema';
+    if (o.versi === 1) return Array.isArray(o.komponen) ? null : 'Daftar komponen tidak ada';
+    if (!Array.isArray(o.bentuk)) return 'Daftar bentuk tidak ada';
+    if (o.baris !== undefined && !Array.isArray(o.baris)) return 'Format baris tidak valid';
     return null;
 }
 
-// Bentuk data desain dari kondisi build sekarang. Komponen permanen tidak ikut disimpan.
+// Mengubah kanvas sel 1x1 dan ruang kosong menjadi teks per baris (dari atas ke bawah)
+function kodeBaris() {
+    const sel = new Set();
+    for (const c of comps) if (!c.permanen && c.id === 'sel16x16') sel.add(kunci(c.ox, c.oy));
+    const hasil = [];
+    for (let j = 0; j < AREA; j++) {
+        const bagian = [];
+        let i = 0;
+        while (i < AREA) {
+            const isi = sel.has(kunci(i, j));
+            let n = 1;
+            while (i + n < AREA && sel.has(kunci(i + n, j)) === isi) n++;
+            if (isi) bagian.push('sel x' + n);
+            else if (n >= MIN_KOSONG) bagian.push('kosong x' + n);
+            else for (let q = 0; q < n; q++) bagian.push('.');
+            i += n;
+        }
+        hasil.push(bagian.join(', '));
+    }
+    return hasil;
+}
+
+// Membaca satu baris teks kembali menjadi daftar sel terisi. Null kalau baris rusak.
+function urai(teks) {
+    if (typeof teks !== 'string') return null;
+    const hasil = new Array(AREA).fill(false);
+    let i = 0;
+    for (const raw of teks.split(',')) {
+        const t = raw.trim();
+        if (t === '') continue;
+        if (t === '.') {
+            if (i >= AREA) return null;
+            i++;
+            continue;
+        }
+        const m = /^(sel|kosong) x(\d+)$/.exec(t);
+        if (!m) return null;
+        const n = parseInt(m[2], 10);
+        if (n < 1 || i + n > AREA) return null;
+        if (m[1] === 'sel') for (let q = 0; q < n; q++) hasil[i + q] = true;
+        i += n;
+    }
+    return i === AREA ? hasil : null;
+}
+
+// Data desain dari kondisi build sekarang. Komponen permanen tidak ikut disimpan.
 function bentukDesain(nama) {
-    return {
-        versi: VERSI_DESAIN,
-        tema: temaId,
-        nama,
-        area: AREA,
-        komponen: comps.filter(c => !c.permanen).map(c => {
-            const o = { id: c.id, x: c.ox, y: c.oy, rot: c.rot };
-            if (c.flip) o.cermin = true;
-            if (c.gid != null) o.grup = c.gid;
-            return o;
-        })
-    };
+    const obj = { versi: VERSI_DESAIN, tema: temaId, nama, area: AREA };
+    if (comps.some(c => !c.permanen && c.id === 'sel16x16' && c.gid != null)) obj.cermin = true;
+    if (T.bentuk.includes('sel16x16')) obj.baris = kodeBaris();
+    obj.bentuk = [];
+    for (const c of comps) {
+        // Bagian cermin tidak ditulis: pasangannya dibuat ulang saat impor
+        if (c.permanen || c.flip || c.id === 'sel16x16') continue;
+        const e = { id: c.id, x: c.ox, y: c.oy, rot: c.rot };
+        if (c.gid != null) e.cermin = true;
+        obj.bentuk.push(e);
+    }
+    return obj;
 }
 
 function salinDesain() {
@@ -868,7 +917,7 @@ function importTeks(teks) {
     muatDesain(obj);
 }
 
-// Memuat desain: ganti tema bila perlu, lalu tempatkan komponen satu per satu
+// Memuat desain: ganti tema bila perlu, lalu tempatkan komponen
 function muatDesain(d) {
     if (comps.some(c => !c.permanen) && !confirm('Ganti desain sekarang?')) return;
     if (d.tema === temaId && siapAset) {
@@ -886,43 +935,95 @@ function muatDesain(d) {
     }
 }
 
-// Mengubah satu entri JSON menjadi komponen yang aman dipakai, atau null kalau rusak
-function normalKomponen(k, peta) {
-    if (!k || typeof k !== 'object') return null;
-    if (!T.bentuk.includes(k.id) || !bentuk[k.id] || !bentuk[k.id].rot) return null;
-    if (!Number.isInteger(k.x) || !Number.isInteger(k.y)) return null;
-    const rot = Number.isInteger(k.rot) ? ((k.rot % 4) + 4) % 4 : 0;
-    let gid = null;
-    if (Number.isInteger(k.grup)) {
-        if (!peta.has(k.grup)) peta.set(k.grup, gidBaru());
-        gid = peta.get(k.grup);
-    }
-    return { id: k.id, ox: k.x, oy: k.y, rot, flip: k.cermin === true, gid };
+// Mengubah satu entri bentuk menjadi data yang siap dicek. Null kalau rusak.
+function normalBentuk(e, bolehSel) {
+    if (!e || typeof e !== 'object') return null;
+    if (!T.bentuk.includes(e.id) || !bentuk[e.id] || !bentuk[e.id].rot) return null;
+    if (e.id === 'sel16x16' && !bolehSel) return null;
+    if (!Number.isInteger(e.x) || !Number.isInteger(e.y)) return null;
+    const rot = Number.isInteger(e.rot) ? ((e.rot % 4) + 4) % 4 : 0;
+    return { id: e.id, ox: e.x, oy: e.y, rot, cermin: e.cermin === true };
 }
 
-// Komponen dicoba berulang sampai tidak ada yang bisa masuk, jadi urutan dalam file tidak penting
+// Mengisi kanvas dengan urutan: bentuk besar dulu (dicoba berulang), lalu sel 1x1 dari baris
 function tempatkanDesain(d) {
-    const peta = new Map();
-    let sisa = d.komponen.slice();
-    let masuk = 0, progres = true;
+    const v1 = d.versi === 1;
+    const daftar = (v1 ? (d.komponen || []) : d.bentuk).map(e => normalBentuk(e, v1));
+    let sisa = daftar.filter(Boolean);
+    let masuk = 0, lewat = daftar.length - sisa.length;
+
+    // 1. Bentuk besar. Dicoba berulang supaya urutan dalam file tidak penting
+    let progres = true;
     while (progres && sisa.length) {
         progres = false;
         const belum = [];
-        for (const k of sisa) {
-            const c = normalKomponen(k, peta);
-            if (c && !validasiKandidat([c])) {
-                comps.push(c);
-                bangunOcc();
-                masuk++;
-                progres = true;
-            } else {
-                belum.push(k);
-            }
+        for (const e of sisa) {
+            const grup = (!v1 && e.cermin)
+                ? buatGrup(e.id, e.ox, e.oy, e.rot, true)
+                : [{ id: e.id, ox: e.ox, oy: e.oy, rot: e.rot, flip: v1 && e.cermin, gid: null }];
+            if (validasiKandidat(grup)) { belum.push(e); continue; }
+            const g = grup.length > 1 ? gidBaru() : null;
+            grup.forEach(x => { x.gid = g; });
+            comps.push(...grup);
+            bangunOcc();
+            masuk++;
+            progres = true;
         }
         sisa = belum;
     }
+    lewat += sisa.length;
+
+    // 2. Sel 1x1 dan ruang kosong dari baris (versi 2)
+    if (!v1 && Array.isArray(d.baris)) {
+        if (d.baris.length !== AREA) {
+            lewat += AREA;
+        } else {
+            const kandidat = [];
+            for (let j = 0; j < AREA; j++) {
+                const baris = urai(d.baris[j]);
+                if (!baris) { lewat++; continue; }
+                for (let i = 0; i < AREA; i++) {
+                    if (baris[i] && !occ.has(kunci(i, j))) {
+                        kandidat.push({ id: 'sel16x16', ox: i, oy: j, rot: 0, flip: false, gid: null });
+                    }
+                }
+            }
+            // Sel berpasangan cermin disambungkan lagi, supaya hapus ikut menghapus pasangannya
+            if (d.cermin === true) {
+                const peta = new Map();
+                for (const c of kandidat) peta.set(kunci(c.ox, c.oy), c);
+                for (const c of kandidat) {
+                    if (c.gid != null) continue;
+                    const m = peta.get(kunci(AREA - 1 - c.ox, c.oy));
+                    if (m && m !== c && m.gid == null) {
+                        const g = gidBaru();
+                        c.gid = g;
+                        m.gid = g;
+                    }
+                }
+            }
+            comps.push(...kandidat);
+            bangunOcc();
+            if (cekSisaValid(comps)) {
+                masuk += kandidat.length;
+            } else {
+                // Ada yang tidak valid: tambahkan satu per satu dan lewati yang bermasalah
+                const set = new Set(kandidat);
+                comps = comps.filter(c => !set.has(c));
+                bangunOcc();
+                for (const k of kandidat) {
+                    k.gid = null;
+                    if (validasiKandidat([k])) { lewat++; continue; }
+                    comps.push(k);
+                    bangunOcc();
+                    masuk++;
+                }
+            }
+        }
+    }
+
     bangunOcc();
-    if (sisa.length) tampilPesan('Dimuat ' + masuk + ' bagian, ' + sisa.length + ' dilewati karena tidak valid');
+    if (lewat > 0) tampilPesan('Dimuat ' + masuk + ' bagian, ' + lewat + ' dilewati karena tidak valid');
     else tampilPesan('Desain dimuat: ' + masuk + ' bagian', PESAN_MS, '#86efac');
 }
 
