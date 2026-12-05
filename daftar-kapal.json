@@ -1,7 +1,7 @@
 {
   "versi": 2,
   "tema": "kruiser",
-  "nama": "kruiser 1",
+  "nama": "Kapal 1",
   "area": 70,
   "cermin": true,
   "baris": [
@@ -28,27 +28,27 @@
     "kosong x70",
     "kosong x70",
     "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x70",
+    "kosong x33, sel x1, ., ., sel x1, kosong x33",
     "kosong x32, sel x2, ., ., sel x2, kosong x32",
-    "kosong x32, sel x2, ., ., sel x2, kosong x32",
-    "kosong x32, sel x2, ., ., sel x2, kosong x32",
-    "kosong x32, sel x2, ., ., sel x2, kosong x32",
-    "kosong x32, sel x2, ., ., sel x2, kosong x32",
-    "kosong x25, sel x1, kosong x6, sel x2, ., ., sel x2, kosong x6, sel x1, kosong x25",
-    "kosong x25, sel x1, kosong x4, sel x4, ., ., sel x4, kosong x4, sel x1, kosong x25",
-    "kosong x25, sel x1, ., ., sel x6, ., ., sel x6, ., ., sel x1, kosong x25",
-    "kosong x25, sel x1, ., ., sel x6, ., ., sel x6, ., ., sel x1, kosong x25",
-    "kosong x25, sel x9, ., ., sel x9, kosong x25",
-    "kosong x25, sel x9, ., ., sel x9, kosong x25",
-    "kosong x25, sel x9, ., ., sel x9, kosong x25",
-    "kosong x25, sel x9, ., ., sel x9, kosong x25",
-    "kosong x25, sel x9, ., ., sel x9, kosong x25",
-    "kosong x23, sel x11, ., ., sel x11, kosong x23",
-    "kosong x23, sel x11, ., ., sel x11, kosong x23",
-    "kosong x23, sel x11, ., ., sel x11, kosong x23",
-    "kosong x23, sel x11, ., ., sel x11, kosong x23",
-    "kosong x23, sel x11, ., ., sel x11, kosong x23",
-    "kosong x23, sel x11, ., ., sel x11, kosong x23",
-    "kosong x23, sel x11, ., ., sel x11, kosong x23",
+    "kosong x31, sel x3, ., ., sel x3, kosong x31",
+    "kosong x30, sel x4, ., ., sel x4, kosong x30",
+    "kosong x29, sel x5, ., ., sel x5, kosong x29",
+    "kosong x28, sel x6, ., ., sel x6, kosong x28",
+    "kosong x28, sel x6, ., ., sel x6, kosong x28",
+    "kosong x28, sel x6, ., ., sel x6, kosong x28",
+    "kosong x28, sel x6, ., ., sel x6, kosong x28",
     "kosong x70",
     "kosong x70",
     "kosong x70",
@@ -79,86 +79,38 @@
   "bentuk": [
     {
       "id": "miringkanan32x96",
-      "x": 47,
+      "x": 42,
       "y": 38,
       "rot": 0,
       "cermin": true
     },
     {
       "id": "miringkanan32x96",
-      "x": 45,
-      "y": 31,
-      "rot": 0,
-      "cermin": true
-    },
-    {
-      "id": "miringkanan32x96",
-      "x": 42,
-      "y": 26,
+      "x": 40,
+      "y": 33,
       "rot": 0,
       "cermin": true
     },
     {
       "id": "miringkanan32x96",
       "x": 38,
-      "y": 23,
-      "rot": 0,
-      "cermin": true
-    },
-    {
-      "id": "miringkanan32x96",
-      "x": 40,
-      "y": 24,
+      "y": 31,
       "rot": 0,
       "cermin": true
     },
     {
       "id": "miringkanan32x96",
       "x": 36,
-      "y": 17,
+      "y": 29,
       "rot": 0,
       "cermin": true
     },
     {
-      "id": "miringkiri16x48",
-      "x": 45,
-      "y": 28,
-      "rot": 2,
-      "cermin": true
-    },
-    {
-      "id": "miringkanan16x48",
-      "x": 45,
-      "y": 25,
+      "id": "miringkanan32x96",
+      "x": 36,
+      "y": 23,
       "rot": 0,
       "cermin": true
-    },
-    {
-      "id": "miringkiri16x48",
-      "x": 44,
-      "y": 25,
-      "rot": 0,
-      "cermin": true
-    },
-    {
-      "id": "pendorong32x48",
-      "x": 30,
-      "y": 52,
-      "rot": 0,
-      "cermin": true
-    },
-    {
-      "id": "pendorong32x48",
-      "x": 32,
-      "y": 52,
-      "rot": 0,
-      "cermin": true
-    },
-    {
-      "id": "pendorong32x48",
-      "x": 34,
-      "y": 52,
-      "rot": 0
     }
   ]
 }
