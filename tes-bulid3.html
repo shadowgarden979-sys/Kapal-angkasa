@@ -945,54 +945,53 @@ function normalBentuk(e, bolehSel) {
     return { id: e.id, ox: e.x, oy: e.y, rot, cermin: e.cermin === true };
 }
 
-// Mengisi kanvas dengan urutan: bentuk besar dulu (dicoba berulang), lalu sel 1x1 dari baris
+// Seluruh bangunan dicek sekaligus: tidak ada sel bertabrakan, semua di dalam area, dan aturan terpenuhi
+function sepenuhnyaValid(list) {
+    const seen = new Set();
+    for (const c of list) {
+        for (const [i, j] of selAbsolut(c)) {
+            if (!dalam(i, j)) return false;
+            const k = kunci(i, j);
+            if (seen.has(k)) return false;
+            seen.add(k);
+        }
+    }
+    return cekSisaValid(list);
+}
+
+function pesanHasilImpor(masuk, lewat) {
+    if (lewat > 0) tampilPesan('Dimuat ' + masuk + ' bagian, ' + lewat + ' dilewati karena tidak valid');
+    else tampilPesan('Desain dimuat: ' + masuk + ' bagian', PESAN_MS, '#86efac');
+}
+
+// Mengisi kanvas dari desain. Semua bagian dicoba masuk bersama dulu, supaya bentuk besar
+// yang tersambung lewat sel 1x1 tidak dianggap menggantung. Kalau gagal, dicoba satu per satu.
 function tempatkanDesain(d) {
     const v1 = d.versi === 1;
-    const daftar = (v1 ? (d.komponen || []) : d.bentuk).map(e => normalBentuk(e, v1));
-    let sisa = daftar.filter(Boolean);
-    let masuk = 0, lewat = daftar.length - sisa.length;
+    const hasilParse = (v1 ? (d.komponen || []) : (d.bentuk || [])).map(e => normalBentuk(e, v1));
+    const bentukSemua = hasilParse.filter(Boolean);
+    let lewat = hasilParse.length - bentukSemua.length;
 
-    // 1. Bentuk besar. Dicoba berulang supaya urutan dalam file tidak penting
-    let progres = true;
-    while (progres && sisa.length) {
-        progres = false;
-        const belum = [];
-        for (const e of sisa) {
-            const grup = (!v1 && e.cermin)
-                ? buatGrup(e.id, e.ox, e.oy, e.rot, true)
-                : [{ id: e.id, ox: e.ox, oy: e.oy, rot: e.rot, flip: v1 && e.cermin, gid: null }];
-            if (validasiKandidat(grup)) { belum.push(e); continue; }
-            const g = grup.length > 1 ? gidBaru() : null;
-            grup.forEach(x => { x.gid = g; });
-            comps.push(...grup);
-            bangunOcc();
-            masuk++;
-            progres = true;
-        }
-        sisa = belum;
-    }
-    lewat += sisa.length;
-
-    // 2. Sel 1x1 dan ruang kosong dari baris (versi 2)
+    // Sel 1x1 dan ruang kosong dari baris (versi 2)
+    const selSemua = [];
     if (!v1 && Array.isArray(d.baris)) {
         if (d.baris.length !== AREA) {
             lewat += AREA;
         } else {
-            const kandidat = [];
             for (let j = 0; j < AREA; j++) {
                 const baris = urai(d.baris[j]);
                 if (!baris) { lewat++; continue; }
                 for (let i = 0; i < AREA; i++) {
                     if (baris[i] && !occ.has(kunci(i, j))) {
-                        kandidat.push({ id: 'sel16x16', ox: i, oy: j, rot: 0, flip: false, gid: null });
+                        selSemua.push({ id: 'sel16x16', ox: i, oy: j, rot: 0, flip: false, gid: null });
                     }
                 }
             }
             // Sel berpasangan cermin disambungkan lagi, supaya hapus ikut menghapus pasangannya
             if (d.cermin === true) {
                 const peta = new Map();
-                for (const c of kandidat) peta.set(kunci(c.ox, c.oy), c);
-                for (const c of kandidat) {
+                for (const c of selSemua) peta.set(kunci(c.ox, c.oy), c);
+                for (const c of selSemua) {
                     if (c.gid != null) continue;
                     const m = peta.get(kunci(AREA - 1 - c.ox, c.oy));
                     if (m && m !== c && m.gid == null) {
@@ -1002,29 +1001,63 @@ function tempatkanDesain(d) {
                     }
                 }
             }
-            comps.push(...kandidat);
-            bangunOcc();
-            if (cekSisaValid(comps)) {
-                masuk += kandidat.length;
-            } else {
-                // Ada yang tidak valid: tambahkan satu per satu dan lewati yang bermasalah
-                const set = new Set(kandidat);
-                comps = comps.filter(c => !set.has(c));
-                bangunOcc();
-                for (const k of kandidat) {
-                    k.gid = null;
-                    if (validasiKandidat([k])) { lewat++; continue; }
-                    comps.push(k);
-                    bangunOcc();
-                    masuk++;
-                }
-            }
         }
     }
 
+    // Bentuk besar dibuat menjadi grup (termasuk pasangan cermin)
+    const grupList = bentukSemua.map(e => {
+        const grup = (!v1 && e.cermin)
+            ? buatGrup(e.id, e.ox, e.oy, e.rot, true)
+            : [{ id: e.id, ox: e.ox, oy: e.oy, rot: e.rot, flip: v1 && e.cermin, gid: null }];
+        const g = grup.length > 1 ? gidBaru() : null;
+        grup.forEach(x => { x.gid = g; });
+        return grup;
+    });
+
+    // 1. Coba masukkan semuanya sekaligus
+    const dasar = comps.slice();                 // hanya bagian permanen
+    let semua = dasar.slice();
+    for (const grup of grupList) semua = semua.concat(grup);
+    semua = semua.concat(selSemua);
+
+    if (sepenuhnyaValid(semua)) {
+        comps = semua;
+        bangunOcc();
+        pesanHasilImpor(grupList.length + selSemua.length, lewat);
+        return;
+    }
+
+    // 2. Ada yang tidak valid: masukkan satu per satu, diulang sampai tidak ada lagi yang bisa masuk
+    comps = dasar;
     bangunOcc();
-    if (lewat > 0) tampilPesan('Dimuat ' + masuk + ' bagian, ' + lewat + ' dilewati karena tidak valid');
-    else tampilPesan('Desain dimuat: ' + masuk + ' bagian', PESAN_MS, '#86efac');
+    let masuk = 0;
+    let sisaGrup = grupList.slice();
+    let sisaSel = selSemua.slice();
+    let progres = true;
+    while (progres) {
+        progres = false;
+        const belumGrup = [];
+        for (const grup of sisaGrup) {
+            if (validasiKandidat(grup)) { belumGrup.push(grup); continue; }
+            comps.push(...grup);
+            bangunOcc();
+            masuk++;
+            progres = true;
+        }
+        sisaGrup = belumGrup;
+
+        const belumSel = [];
+        for (const k of sisaSel) {
+            if (validasiKandidat([k])) { belumSel.push(k); continue; }
+            comps.push(k);
+            bangunOcc();
+            masuk++;
+            progres = true;
+        }
+        sisaSel = belumSel;
+    }
+    lewat += sisaGrup.length + sisaSel.length;
+    pesanHasilImpor(masuk, lewat);
 }
 
 // ==========================================
