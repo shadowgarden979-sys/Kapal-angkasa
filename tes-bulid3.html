@@ -32,37 +32,58 @@ const C = 16;                        // 1 sel = 16 x 16 px = 16 m
 const ZOOM_MIN = 0.04, ZOOM_MAKS = 4, ZOOM_LANGKAH = 1.25;
 const HOLO_MS = 2000;
 const RIWAYAT_MAKS = 60;
+const PESAN_MS = 2000;
+const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const MAKS_PENDORONG_SISI = 5;
 
-// Setiap tema adalah paket data. Menambah tema cukup menambah entri di sini.
+// Setiap tema adalah paket data.
 //   area      : ukuran kanvas build dalam sel (area x area)
+//   hubung    : true = semua sel harus terhubung ke bagian permanen lewat sisi
 //   file      : nama gambar per bagian
 //   bentuk    : bagian yang bisa ditaruh pemain
 //   permanen  : bagian yang langsung muncul di tengah dan tidak bisa dihapus
+//   aturan    : aturan tambahan per bentuk (fungsi yang mengembalikan alasan, atau null)
 const TEMA = {
     stasiun: {
         nama: 'Stasiun',
         area: 500,
+        hubung: false,
         file: {
             inti: 'intistasiun-1024x1024px.png',
             sudut: 'sudutstasiun-1024x1024px.png',
             sisi: 'sisistasiun-1024x1024px.png'
         },
         bentuk: ['sudut', 'sisi'],
-        permanen: ['inti']
+        permanen: ['inti'],
+        aturan: {}
     },
     kruiser: {
         nama: 'Kruiser',
         area: 70,
+        hubung: true,
         file: {
             kerangka: 'kerangkakruiser-384x528px.png',
             inti: 'intikruiser-384x528px.png',
-            sel: 'sel-16x16px.png'
+            sel: 'sel-16x16px.png',
+            miringkiri: 'selmiringkiri-16x48px.png',
+            miringkanan: 'selmiringkanan-16x48px.png',
+            pendorong: 'pendorong-32x48px.png',
+            pendorongsamping: 'pendorongsamping-16x16px.png'
         },
-        bentuk: ['sel'],
-        permanen: ['kerangka', 'inti']
+        bentuk: ['sel', 'miringkiri', 'miringkanan', 'pendorong', 'pendorongsamping'],
+        permanen: ['kerangka', 'inti'],
+        aturan: {
+            pendorong: aturanPendorong,
+            miringkiri: aturanSelMiring,
+            miringkanan: aturanSelMiring
+        }
     }
 };
-const NAMA = { sudut: 'Sudut', sisi: 'Sisi', sel: 'Sel' };
+const NAMA = {
+    sudut: 'Sudut', sisi: 'Sisi', sel: 'Sel',
+    miringkiri: 'Miring Kiri', miringkanan: 'Miring Kanan',
+    pendorong: 'Pendorong', pendorongsamping: 'Samping'
+};
 const WARNA_OK = 'rgba(74,222,128,0.45)';
 const WARNA_GAGAL = 'rgba(248,113,113,0.45)';
 
@@ -99,6 +120,7 @@ let pinch = null;
 let siapAset = false;
 let galatAset = '';
 let galatRun = '';
+let pesanSementara = null;  // { teks, sampai }
 let W = 0, H = 0;
 let muatTok = 0;
 let tombolDom = {};
@@ -223,7 +245,7 @@ function muatBentuk(target, nama, file) {
 }
 
 // ==========================================
-// 5. OKUPASI, CEK TEMPAT, DAN RIWAYAT
+// 5. OKUPASI, ATURAN, DAN RIWAYAT
 // ==========================================
 function bangunOcc() {
     occ = new Map();
@@ -232,6 +254,84 @@ function bangunOcc() {
             occ.set(kunci(c.ox + x, c.oy + y), idx);
         }
     });
+}
+
+// Bagian inti yang sudah ada di kanvas (untuk aturan pendorong)
+function intiAktif() {
+    const c = comps.find(k => k.id === 'inti');
+    if (!c) return null;
+    const s = bentuk.inti.rot[0];
+    return { ox: c.ox, oy: c.oy, w: s.w, h: s.h };
+}
+
+// Sel baru dianggap menempel jika ada sisi yang bersentuhan dengan sel yang sudah ada
+function menempelStruktur(s, ox, oy) {
+    for (const [x, y] of s.cells) {
+        for (const [dx, dy] of DIR4) {
+            if (occ.has(kunci(ox + x + dx, oy + y + dy))) return true;
+        }
+    }
+    return false;
+}
+
+// Aturan pendorong utama: di bawah inti dan tidak sejajar, maksimal 5 per sisi
+function aturanPendorong(s, ox, oy) {
+    const inti = intiAktif();
+    if (!inti) return null;
+    if (oy <= inti.oy + inti.h - 1) return 'pendorong harus di bawah inti';
+    const icx = inti.ox + inti.w / 2;
+    const cx = ox + s.w / 2;
+    const sisi = cx < icx ? 'kiri' : 'kanan';
+    let n = 0;
+    for (const c of comps) {
+        if (c.id !== 'pendorong') continue;
+        const cs = bentuk.pendorong.rot[c.rot];
+        const ccx = c.ox + cs.w / 2;
+        if ((ccx < icx ? 'kiri' : 'kanan') === sisi) n++;
+    }
+    if (n >= MAKS_PENDORONG_SISI) return 'maks ' + MAKS_PENDORONG_SISI + ' pendorong di sisi ' + sisi;
+    return null;
+}
+
+// Aturan sel miring: setidaknya satu dari dua sisi datarnya harus menempel.
+// Sisi datar = sisi yang tegak lurus sumbu panjang bentuk.
+function aturanSelMiring(s, ox, oy) {
+    const arah = s.h > s.w ? [[-1, 0], [1, 0]] : [[0, -1], [0, 1]];
+    const relatif = new Set(s.cells.map(([x, y]) => kunci(x, y)));
+    for (const [x, y] of s.cells) {
+        for (const [dx, dy] of arah) {
+            if (relatif.has(kunci(x + dx, y + dy))) continue;   // sisi di dalam bentuk sendiri
+            if (occ.has(kunci(ox + x + dx, oy + y + dy))) return null;
+        }
+    }
+    return 'sisi datar sel miring tidak menempel';
+}
+
+// Semua bagian harus terhubung ke bagian permanen lewat sisi
+function semuaTerhubung(list) {
+    const peta = new Map();
+    list.forEach((c, idx) => {
+        for (const [x, y] of bentuk[c.id].rot[c.rot].cells) peta.set(kunci(c.ox + x, c.oy + y), idx);
+    });
+    const seen = new Set();
+    const q = [];
+    list.forEach(c => {
+        if (!c.permanen) return;
+        for (const [x, y] of bentuk[c.id].rot[c.rot].cells) {
+            const i = c.ox + x, j = c.oy + y;
+            const k = kunci(i, j);
+            if (!seen.has(k)) { seen.add(k); q.push([i, j]); }
+        }
+    });
+    while (q.length) {
+        const [i, j] = q.pop();
+        for (const [di, dj] of DIR4) {
+            const k = kunci(i + di, j + dj);
+            if (peta.has(k) && !seen.has(k)) { seen.add(k); q.push([i + di, j + dj]); }
+        }
+    }
+    return list.every(c => c.permanen ||
+        bentuk[c.id].rot[c.rot].cells.some(([x, y]) => seen.has(kunci(c.ox + x, c.oy + y))));
 }
 
 // null = boleh. Selain itu alasannya.
@@ -245,6 +345,9 @@ function cekTempat(id, ox, oy, rot) {
     }
     if (keluar) return 'di luar area';
     if (tabrak) return 'bertabrakan';
+    if (T.hubung && !menempelStruktur(s, ox, oy)) return 'menggantung';
+    const aturan = T.aturan[id];
+    if (aturan) return aturan(s, ox, oy);
     return null;
 }
 
@@ -266,6 +369,10 @@ function pasangPermanen() {
         return { id: n, ox: F.x + b.minI, oy: F.y + b.minJ, rot: 0, permanen: true };
     });
     bangunOcc();
+}
+
+function tampilPesan(teks) {
+    pesanSementara = { teks, sampai: performance.now() + PESAN_MS };
 }
 
 function simpan() {
@@ -291,6 +398,13 @@ function hapusDi(i, j) {
     const idx = occ.get(kunci(i, j));
     if (idx === undefined) return;
     if (comps[idx].permanen) return;
+    if (T.hubung) {
+        const sisa = comps.filter((_, k) => k !== idx);
+        if (!semuaTerhubung(sisa)) {
+            tampilPesan('Tidak bisa dihapus: bagian lain akan menggantung');
+            return;
+        }
+    }
     if (!sudahSnap) { simpan(); sudahSnap = true; }
     comps.splice(idx, 1);
     bangunOcc();
@@ -412,6 +526,7 @@ function muatTema(id) {
     alat = null;
     aksi = null;
     holoSampai = 0;
+    pesanSementara = null;
     ptrs.clear();
     pinch = null;
     mode = 'bangun';
@@ -420,7 +535,7 @@ function muatTema(id) {
 
     const hasil = {};
     return Promise.all(Object.entries(T.file).map(([k, f]) => muatBentuk(hasil, k, f))).then(() => {
-        if (tok !== muatTok) return;          // ada tema lain yang dimuat setelahnya
+        if (tok !== muatTok) return;
         bentuk = hasil;
         const galat = Object.values(bentuk).find(b => b.galat);
         if (galat) { galatAset = galat.galat; buildBilah(); return; }
@@ -438,7 +553,7 @@ function buildBilah() {
     bilah.innerHTML = '';
     tombolDom = {};
     const daftar = [{ id: 'geser', label: 'Geser', aksi: () => { alat = null; aksi = null; } }];
-    for (const n of T.bentuk) daftar.push({ id: n, label: NAMA[n], aksi: () => pilihAlat(n) });
+    for (const n of T.bentuk) daftar.push({ id: n, label: NAMA[n] || n, aksi: () => pilihAlat(n) });
     daftar.push(
         { id: 'putar', label: '↻ Putar', aksi: putarSiap },
         { id: 'hapus', label: 'Hapus', aksi: () => pilihAlat('hapus') },
@@ -557,7 +672,7 @@ function gambarHUD() {
     const baris = [
         `Tema: ${T.nama}`,
         `Mode: ${mode === 'bangun' ? 'BUILD' : 'UJI'}`,
-        `Alat: ${alat ? (alat === 'hapus' ? 'Hapus' : NAMA[alat]) : 'Geser'}`,
+        `Alat: ${alat ? (alat === 'hapus' ? 'Hapus' : (NAMA[alat] || alat)) : 'Geser'}`,
         `Putar: ${rotSiap * 90}°`,
         `Komponen: ${buatan}`,
         `Sel terpakai: ${occ.size}`,
@@ -578,10 +693,13 @@ function gambarHUD() {
     ctx.restore();
 }
 
-function gambarStatus() {
+function gambarStatus(now) {
     let t = null, warna = '#fde68a';
     const g = statusGhost();
-    if (g) {
+    if (pesanSementara && now < pesanSementara.sampai) {
+        t = pesanSementara.teks;
+        warna = '#fca5a5';
+    } else if (g) {
         t = g.alasan ? 'Tidak bisa: ' + g.alasan : 'Bisa ditaruh, lepas untuk meletakkan';
         warna = g.alasan ? '#fca5a5' : '#86efac';
     } else if (alat === 'hapus') {
@@ -627,7 +745,7 @@ function gambar(now) {
         gambarGhost();
         gambarHologram(now);
         gambarHUD();
-        gambarStatus();
+        gambarStatus(now);
     }
 }
 
@@ -716,7 +834,9 @@ function lepas(e, batal) {
     if (aksi === 'tempat' && !batal && alat) {
         const pos = selDari(p.x, p.y);
         const { ox, oy } = anchor(alat, pos, rotSiap);
-        taruh(alat, ox, oy, rotSiap);
+        if (!taruh(alat, ox, oy, rotSiap)) {
+            // Penolakan sudah terlihat di guide. Pesan tambahan hanya kalau ghost merah.
+        }
     }
     aksi = null;
     pinch = null;
