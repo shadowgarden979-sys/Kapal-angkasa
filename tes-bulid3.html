@@ -58,6 +58,7 @@ const MAKS_PENDORONG_SISI = 5;
 const PENDORONG = ['pendorong32x48', 'pendorong16x32'];
 const FILE_DAFTAR = 'daftar-kapal.json';
 const VERSI_DESAIN = 2;
+const VERSI_DAFTAR = 1;
 const MIN_KOSONG = 4;                // ruang kosong sepanjang ini atau lebih ditulis "kosong xN", selebihnya "."
 
 // Setiap tema adalah paket data.
@@ -694,6 +695,14 @@ function paragraf(teks) {
     p.style.margin = '0';
     return p;
 }
+// Modal informasi dengan satu tombol Tutup
+function bukaInfo(judul, teks) {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(paragraf(teks));
+    k.appendChild(tombolModal('Tutup', tutupModal));
+    bukaModal(judul, k);
+}
 modal.addEventListener('click', e => { if (e.target === modal) tutupModal(); });
 
 // Miniatur bentuk untuk panel, diperkecil dengan piksel tajam
@@ -831,26 +840,47 @@ function bentukDesain(nama) {
     return obj;
 }
 
-function salinDesain() {
-    if (!siapAset) return;
-    if (!comps.some(c => !c.permanen)) {
-        tampilPesan('Belum ada komponen untuk disalin');
-        return;
-    }
-    const nama = (prompt('Nama desain:', 'Kapal ' + (daftarDesain.length + 1)) || '').trim();
-    if (!nama) return;
-    const teks = JSON.stringify(bentukDesain(nama), null, 2);
-    const k = document.createElement('div');
-    k.className = 'kolom';
-    k.appendChild(paragraf('Desain siap. Pilih cara simpan:'));
-    k.appendChild(tombolModal('Unduh file (.json)', () => { tutupModal(); unduhFile(nama, teks); }));
-    k.appendChild(tombolModal('Salin teks', () => { tutupModal(); salinTeks(teks); }));
-    k.appendChild(tombolModal('Batal', tutupModal));
-    bukaModal('Salin Desain', k);
+// Membaca daftar-kapal.json dari repo. Mengembalikan jenis hasil supaya pesan galatnya jelas.
+function bacaDaftarRepo() {
+    if (location.protocol === 'file:') return Promise.resolve({ kind: 'file' });
+    if (!navigator.onLine) return Promise.resolve({ kind: 'offline' });
+    return fetch(FILE_DAFTAR, { cache: 'no-store' })
+        .then(r => {
+            if (r.status === 404) return { kind: 'tidak_ada' };
+            if (!r.ok) return { kind: 'http', status: r.status };
+            return r.text().then(teks => {
+                let o;
+                try { o = JSON.parse(teks); }
+                catch (e) { return { kind: 'json' }; }
+                if (!o || typeof o !== 'object' || !Array.isArray(o.desain)) return { kind: 'format' };
+                return { kind: 'ok', desain: o.desain };
+            });
+        })
+        .catch(() => ({ kind: 'offline' }));
 }
 
-function unduhFile(nama, teks) {
-    const namaFile = (nama.replace(/[^\w\- ]+/g, '').trim() || 'desain') + '.json';
+// Pesan untuk setiap jenis hasil baca daftar
+function pesanDaftar(kind, status) {
+    switch (kind) {
+        case 'file': return 'Game dibuka dari file di HP, jadi daftar-kapal.json tidak bisa dibaca. Buka game lewat link GitHub Pages.';
+        case 'offline': return 'HP sedang offline, daftar-kapal.json tidak bisa dibaca.';
+        case 'tidak_ada': return 'daftar-kapal.json belum ada di repo.';
+        case 'json': return 'daftar-kapal.json rusak: isinya bukan JSON yang valid.';
+        case 'format': return 'Format daftar-kapal.json tidak sesuai: harus ada kunci "desain" yang berisi daftar.';
+        case 'http': return 'Gagal membaca daftar-kapal.json (HTTP ' + status + ').';
+        default: return '';
+    }
+}
+
+// Nama otomatis: "Kapal" dengan nomor terkecil yang belum dipakai
+function namaOtomatis(list) {
+    const pakai = new Set(list.map(d => d.nama));
+    let n = 1;
+    while (pakai.has('Kapal ' + n)) n++;
+    return 'Kapal ' + n;
+}
+
+function unduhFile(namaFile, teks) {
     const blob = new Blob([teks], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -860,11 +890,11 @@ function unduhFile(nama, teks) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    tampilPesan('Desain diunduh: ' + namaFile, PESAN_MS, '#86efac');
+    tampilPesan('File diunduh: ' + namaFile, PESAN_MS, '#86efac');
 }
 
 function salinTeks(teks) {
-    const berhasil = () => tampilPesan('Desain tersalin. Tempel di daftar-kapal.json', PESAN_MS, '#86efac');
+    const berhasil = () => tampilPesan('Teks tersalin. Tempel menggantikan isi daftar-kapal.json', PESAN_MS, '#86efac');
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(teks).then(berhasil).catch(() => salinCadangan(teks, berhasil));
     } else {
@@ -883,6 +913,69 @@ function salinCadangan(teks, berhasil) {
     ta.remove();
 }
 
+// Salin Desain: membaca daftar dari repo, menggabungkan desain baru, lalu menyajikan daftar lengkap
+function salinDesain() {
+    if (!siapAset) return;
+    if (!comps.some(c => !c.permanen)) {
+        tampilPesan('Belum ada komponen untuk disalin');
+        return;
+    }
+    const inputNama = (prompt('Nama desain (kosongkan untuk nama otomatis):', '') || '').trim();
+
+    bacaDaftarRepo().then(h => {
+        // Galat yang membuat daftar tidak aman ditimpa: berhenti dan jelaskan
+        if (h.kind === 'json' || h.kind === 'format' || h.kind === 'http') {
+            bukaInfo('Salin Desain', pesanDaftar(h.kind, h.status) + ' Desain tidak disalin supaya daftar lama tidak tertimpa.');
+            return;
+        }
+
+        let list = [];
+        let catatan = '';
+        let namaFile = FILE_DAFTAR;
+        let hanyaSatu = false;
+
+        if (h.kind === 'ok') {
+            list = h.desain.filter(d => !validasiDesain(d));
+            const dilewati = h.desain.length - list.length;
+            if (dilewati > 0) catatan = dilewati + ' desain lama di daftar tidak valid dan tidak ikut disalin.';
+        } else if (h.kind === 'tidak_ada') {
+            catatan = 'Daftar baru dibuat karena daftar-kapal.json belum ada.';
+        } else {
+            // offline atau game dibuka dari file: hanya desain ini yang bisa disalin
+            hanyaSatu = true;
+            namaFile = 'desain-baru.json';
+            catatan = pesanDaftar(h.kind) + ' Hanya desain ini yang disalin. Jangan unggah file ini sebagai daftar-kapal.json.';
+        }
+
+        const nama = inputNama || namaOtomatis(list);
+        const desainBaru = bentukDesain(nama);
+        const idx = list.findIndex(d => d.nama === nama);
+        let info;
+        if (hanyaSatu) {
+            list = [desainBaru];
+            info = 'Desain "' + nama + '" siap disalin.';
+        } else {
+            if (idx >= 0) { list[idx] = desainBaru; info = 'Desain "' + nama + '" menggantikan yang lama.'; }
+            else { list.push(desainBaru); info = 'Desain "' + nama + '" ditambahkan.'; }
+            info += ' Daftar berisi ' + list.length + ' desain.';
+        }
+
+        const teks = JSON.stringify({ versi: VERSI_DAFTAR, desain: list }, null, 2);
+
+        const k = document.createElement('div');
+        k.className = 'kolom';
+        k.appendChild(paragraf(info));
+        if (catatan) k.appendChild(paragraf(catatan));
+        k.appendChild(tombolModal(hanyaSatu ? 'Unduh desain-baru.json' : 'Unduh ' + FILE_DAFTAR, () => {
+            tutupModal();
+            unduhFile(namaFile, teks);
+        }));
+        k.appendChild(tombolModal('Salin teks', () => { tutupModal(); salinTeks(teks); }));
+        k.appendChild(tombolModal('Batal', tutupModal));
+        bukaModal('Salin Desain', k);
+    });
+}
+
 function bukaImpor() {
     const k = document.createElement('div');
     k.className = 'kolom';
@@ -898,7 +991,7 @@ function bukaImpor() {
         r.readAsText(f);
     });
     k.appendChild(input);
-    k.appendChild(paragraf('atau tempel teks desain:'));
+    k.appendChild(paragraf('atau tempel teks desain atau daftar:'));
     const ta = document.createElement('textarea');
     ta.rows = 6;
     k.appendChild(ta);
@@ -907,10 +1000,20 @@ function bukaImpor() {
     bukaModal('Impor Desain', k);
 }
 
+// Impor bisa berupa satu desain, atau daftar lengkap (yang punya kunci "desain")
 function importTeks(teks) {
     let obj;
     try { obj = JSON.parse(teks); }
     catch (e) { tutupModal(); tampilPesan('Teks bukan JSON yang valid'); return; }
+
+    if (obj && Array.isArray(obj.desain)) {
+        tutupModal();
+        const list = obj.desain.filter(d => !validasiDesain(d));
+        if (list.length === 0) { tampilPesan('Tidak ada desain yang valid di dalam daftar'); return; }
+        bukaPilihDaftar(list, 'Pilih desain dari file');
+        return;
+    }
+
     const galat = validasiDesain(obj);
     tutupModal();
     if (galat) { tampilPesan(galat); return; }
@@ -1063,18 +1166,31 @@ function tempatkanDesain(d) {
 // ==========================================
 // 11. DAFTAR KAPAL
 // ==========================================
+// Menampilkan daftar desain untuk dipilih. Dipakai oleh Daftar Kapal dan impor file daftar.
+function bukaPilihDaftar(list, judul) {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    for (const d of list) {
+        const tema = TEMA[d.tema] ? TEMA[d.tema].nama : d.tema;
+        k.appendChild(tombolModal(d.nama + ' (' + tema + ')', () => {
+            tutupModal();
+            muatDesain(d);
+        }));
+    }
+    k.appendChild(tombolModal('Tutup', tutupModal));
+    bukaModal(judul, k);
+}
+
 function fetchDaftar() {
-    return fetch(FILE_DAFTAR, { cache: 'no-store' })
-        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(o => {
-            if (!o || !Array.isArray(o.desain)) throw new Error('format');
-            daftarDesain = o.desain.filter(d => !validasiDesain(d));
+    return bacaDaftarRepo().then(h => {
+        if (h.kind === 'ok') {
+            daftarDesain = h.desain.filter(d => !validasiDesain(d));
             daftarGalat = '';
-        })
-        .catch(() => {
+        } else {
             daftarDesain = [];
-            daftarGalat = FILE_DAFTAR + ' belum bisa dimuat. Pastikan file ada di repo dan game dibuka lewat hosting.';
-        });
+            daftarGalat = pesanDaftar(h.kind, h.status);
+        }
+    });
 }
 
 function bukaDaftar() {
@@ -1083,20 +1199,13 @@ function bukaDaftar() {
     k.appendChild(paragraf('Memuat daftar...'));
     bukaModal('Daftar Kapal', k);
     fetchDaftar().then(() => {
-        k.innerHTML = '';
         if (daftarGalat) {
-            k.appendChild(paragraf(daftarGalat));
+            bukaInfo('Daftar Kapal', daftarGalat);
         } else if (daftarDesain.length === 0) {
-            k.appendChild(paragraf('Belum ada desain di ' + FILE_DAFTAR + '.'));
+            bukaInfo('Daftar Kapal', 'Belum ada desain di ' + FILE_DAFTAR + '.');
         } else {
-            for (const d of daftarDesain) {
-                k.appendChild(tombolModal(d.nama + ' (' + TEMA[d.tema].nama + ')', () => {
-                    tutupModal();
-                    muatDesain(d);
-                }));
-            }
+            bukaPilihDaftar(daftarDesain, 'Daftar Kapal');
         }
-        k.appendChild(tombolModal('Tutup', tutupModal));
     });
 }
 
