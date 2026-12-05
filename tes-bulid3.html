@@ -8,25 +8,40 @@
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
 canvas#kanvas{position:fixed;inset:0;display:block;touch-action:none}
-#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:4px;justify-content:center;padding:6px;background:rgba(0,0,0,0.7)}
-#mode{position:fixed;top:8px;right:8px;font:14px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:6px 10px;border-radius:4px;min-width:64px}
-#tema{position:fixed;inset:0;background:rgba(0,0,0,0.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;z-index:5}
-#tema h3{margin:0 0 8px;font:16px monospace}
-button{font:12px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:6px 8px;border-radius:4px;cursor:pointer}
+button{font:12px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:6px 8px;border-radius:4px;cursor:pointer;min-width:44px;min-height:40px}
 button.aktif{background:rgba(253,224,71,0.35)}
 button:disabled{opacity:0.35}
+button.atas{position:fixed;right:8px;z-index:2}
+#mode{top:8px}
+#menu{top:54px}
+#salin{position:fixed;left:8px;top:8px;z-index:2}
+#zoom{position:fixed;right:8px;bottom:84px;display:flex;flex-direction:column;gap:6px;z-index:2}
+#zoom button{font-size:16px;min-width:44px;min-height:44px}
+#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;justify-content:center;padding:8px;background:rgba(0,0,0,0.7);z-index:2}
+#bilah button{font-size:13px;min-height:44px}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;z-index:5;padding:12px}
+#modal .kotak{background:#07080d;border:2px solid #fde68a;padding:12px;max-width:100%;max-height:85vh;overflow:auto;border-radius:6px;min-width:250px}
+#modal h3{margin:0 0 10px;font:16px monospace}
+.kolom{display:flex;flex-direction:column;gap:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid button{display:flex;flex-direction:column;align-items:center;gap:4px}
+.grid canvas{image-rendering:pixelated}
+textarea{width:100%;font:12px monospace;background:#000;color:#fde68a;border:2px solid #fde68a;padding:6px;border-radius:4px}
 .sembunyi{display:none !important}
 </style>
 </head>
 <body>
 <canvas id="kanvas"></canvas>
-<button id="mode">UJI</button>
+<button id="mode" class="atas">UJI</button>
+<button id="menu" class="atas">Menu</button>
+<button id="salin" class="sembunyi">Salin Desain</button>
+<div id="zoom"></div>
 <div id="bilah"></div>
-<div id="tema" class="sembunyi"></div>
+<div id="modal" class="sembunyi"><div class="kotak"><h3 id="modal-judul"></h3><div id="modal-isi"></div></div></div>
 
 <script>
 // ==========================================
-// 1. KONFIGURASI TEMA
+// 1. KONFIGURASI
 // ==========================================
 const C = 16;                        // 1 sel = 16 x 16 px = 16 m
 const ZOOM_MIN = 0.04, ZOOM_MAKS = 4, ZOOM_LANGKAH = 1.25;
@@ -36,6 +51,8 @@ const PESAN_MS = 2000;
 const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const MAKS_PENDORONG_SISI = 5;
 const PENDORONG = ['pendorong32x48', 'pendorong16x32'];
+const FILE_DAFTAR = 'daftar-kapal.json';
+const VERSI_DESAIN = 1;
 
 // Setiap tema adalah paket data.
 //   area     : ukuran kanvas build dalam sel (area x area)
@@ -117,7 +134,11 @@ const kanvas = document.getElementById('kanvas');
 const ctx = kanvas.getContext('2d');
 const bilah = document.getElementById('bilah');
 const tombolMode = document.getElementById('mode');
-const panelTema = document.getElementById('tema');
+const tombolMenu = document.getElementById('menu');
+const tombolSalin = document.getElementById('salin');
+const modal = document.getElementById('modal');
+const modalJudul = document.getElementById('modal-judul');
+const modalIsi = document.getElementById('modal-isi');
 
 let temaId = 'stasiun';
 let T = TEMA.stasiun;
@@ -143,10 +164,12 @@ let pinch = null;
 let siapAset = false;
 let galatAset = '';
 let galatRun = '';
-let pesanSementara = null;  // { teks, sampai }
+let pesanSementara = null;  // { teks, sampai, warna }
 let W = 0, H = 0;
 let muatTok = 0;
 let tombolDom = {};
+let daftarDesain = [];
+let daftarGalat = '';
 
 const kunci = (i, j) => i + ',' + j;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -447,8 +470,8 @@ function pasangPermanen() {
     bangunOcc();
 }
 
-function tampilPesan(teks) {
-    pesanSementara = { teks, sampai: performance.now() + PESAN_MS };
+function tampilPesan(teks, ms = PESAN_MS, warna = '#fca5a5') {
+    pesanSementara = { teks, sampai: performance.now() + ms, warna };
 }
 
 function simpan() {
@@ -558,34 +581,313 @@ function fitUji() {
     kamera.skala = clamp(Math.min(W, H) * 0.85 / Math.max(w, h), ZOOM_MIN, ZOOM_MAKS);
 }
 
-// ==========================================
-// 8. GANTI TEMA
-// ==========================================
-function bukaTema() {
-    panelTema.innerHTML = '<h3>Pilih tema</h3>';
-    for (const id in TEMA) {
-        const b = document.createElement('button');
-        b.textContent = TEMA[id].nama + (id === temaId ? ' (aktif)' : '');
-        b.addEventListener('click', () => gantiTema(id));
-        panelTema.appendChild(b);
-    }
-    const batal = document.createElement('button');
-    batal.textContent = 'Batal';
-    batal.addEventListener('click', tutupTema);
-    panelTema.appendChild(batal);
-    panelTema.classList.remove('sembunyi');
+// Sinkronkan tombol dan bilah dengan mode saat ini
+function segarkanUI() {
+    tombolMode.textContent = mode === 'bangun' ? 'UJI' : 'EDIT';
+    bilah.classList.toggle('sembunyi', mode === 'uji');
+    tombolSalin.classList.toggle('sembunyi', mode !== 'uji');
+    perbaruiTombol();
 }
-function tutupTema() {
-    panelTema.classList.add('sembunyi');
+
+function keBangun() {
+    mode = 'bangun';
+    alat = null;
+    aksi = null;
+    holoSampai = 0;
+    fitBuild();
+    segarkanUI();
+}
+
+// ==========================================
+// 8. MODAL DAN MENU
+// ==========================================
+function bukaModal(judul, isi) {
+    modalJudul.textContent = judul;
+    modalIsi.innerHTML = '';
+    modalIsi.appendChild(isi);
+    modal.classList.remove('sembunyi');
+}
+function tutupModal() {
+    modal.classList.add('sembunyi');
+}
+function tombolModal(label, fn) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', fn);
+    return b;
+}
+function paragraf(teks) {
+    const p = document.createElement('p');
+    p.textContent = teks;
+    p.style.margin = '0';
+    return p;
+}
+modal.addEventListener('click', e => { if (e.target === modal) tutupModal(); });
+
+// Miniatur bentuk untuk panel, diperkecil dengan piksel tajam
+function thumb(src) {
+    const max = 56;
+    const sc = Math.min(max / src.width, max / src.height);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(src.width * sc));
+    c.height = Math.max(1, Math.round(src.height * sc));
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+}
+
+function bukaPanelBentuk() {
+    const g = document.createElement('div');
+    g.className = 'grid';
+    for (const n of T.bentuk) {
+        if (!bentuk[n] || !bentuk[n].rot) continue;
+        const b = tombolModal(NAMA[n] || n, () => {
+            pilihAlat(n);
+            tutupModal();
+            perbaruiTombol();
+        });
+        b.prepend(thumb(bentuk[n].rot[0].canvas));
+        g.appendChild(b);
+    }
+    bukaModal('Pilih bentuk', g);
+}
+
+function bukaMenu() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(tombolModal('Impor Desain', bukaImpor));
+    k.appendChild(tombolModal('Daftar Kapal', bukaDaftar));
+    k.appendChild(tombolModal('Kosong', () => { tutupModal(); kosongkan(); perbaruiTombol(); }));
+    k.appendChild(tombolModal('Tema', bukaTema));
+    k.appendChild(tombolModal('Tutup', tutupModal));
+    bukaModal('Menu', k);
+}
+
+function bukaTema() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    for (const id in TEMA) {
+        k.appendChild(tombolModal(TEMA[id].nama + (id === temaId ? ' (aktif)' : ''), () => {
+            tutupModal();
+            gantiTema(id);
+        }));
+    }
+    k.appendChild(tombolModal('Batal', tutupModal));
+    bukaModal('Pilih tema', k);
 }
 
 function gantiTema(id) {
-    tutupTema();
     if (id === temaId) return;
     if (comps.some(c => !c.permanen) && !confirm('Ganti tema? Desain sekarang akan dihapus.')) return;
     muatTema(id);
 }
 
+// ==========================================
+// 9. VALIDASI, SALIN, DAN IMPOR DESAIN
+// ==========================================
+// Mengembalikan pesan galat, atau null kalau desain valid
+function validasiDesain(o) {
+    if (!o || typeof o !== 'object') return 'Isi bukan desain';
+    if (o.versi !== VERSI_DESAIN) return 'Versi desain tidak dikenal';
+    if (!TEMA[o.tema]) return 'Tema tidak dikenal: ' + o.tema;
+    if (!Array.isArray(o.komponen)) return 'Daftar komponen tidak ada';
+    return null;
+}
+
+// Bentuk data desain dari kondisi build sekarang. Komponen permanen tidak ikut disimpan.
+function bentukDesain(nama) {
+    return {
+        versi: VERSI_DESAIN,
+        tema: temaId,
+        nama,
+        area: AREA,
+        komponen: comps.filter(c => !c.permanen).map(c => ({ id: c.id, x: c.ox, y: c.oy, rot: c.rot }))
+    };
+}
+
+function salinDesain() {
+    if (!siapAset) return;
+    if (!comps.some(c => !c.permanen)) {
+        tampilPesan('Belum ada komponen untuk disalin');
+        return;
+    }
+    const nama = (prompt('Nama desain:', 'Kapal ' + (daftarDesain.length + 1)) || '').trim();
+    if (!nama) return;
+    const teks = JSON.stringify(bentukDesain(nama), null, 2);
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(paragraf('Desain siap. Pilih cara simpan:'));
+    k.appendChild(tombolModal('Unduh file (.json)', () => { tutupModal(); unduhFile(nama, teks); }));
+    k.appendChild(tombolModal('Salin teks', () => { tutupModal(); salinTeks(teks); }));
+    k.appendChild(tombolModal('Batal', tutupModal));
+    bukaModal('Salin Desain', k);
+}
+
+function unduhFile(nama, teks) {
+    const namaFile = (nama.replace(/[^\w\- ]+/g, '').trim() || 'desain') + '.json';
+    const blob = new Blob([teks], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = namaFile;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    tampilPesan('Desain diunduh: ' + namaFile, PESAN_MS, '#86efac');
+}
+
+function salinTeks(teks) {
+    const berhasil = () => tampilPesan('Desain tersalin. Tempel di daftar-kapal.json', PESAN_MS, '#86efac');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(teks).then(berhasil).catch(() => salinCadangan(teks, berhasil));
+    } else {
+        salinCadangan(teks, berhasil);
+    }
+}
+function salinCadangan(teks, berhasil) {
+    const ta = document.createElement('textarea');
+    ta.value = teks;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); berhasil(); }
+    catch (e) { tampilPesan('Gagal menyalin. Coba unduh file saja'); }
+    ta.remove();
+}
+
+function bukaImpor() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(paragraf('Pilih file .json dari HP:'));
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.addEventListener('change', () => {
+        const f = input.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => importTeks(String(r.result));
+        r.readAsText(f);
+    });
+    k.appendChild(input);
+    k.appendChild(paragraf('atau tempel teks desain:'));
+    const ta = document.createElement('textarea');
+    ta.rows = 6;
+    k.appendChild(ta);
+    k.appendChild(tombolModal('Muat teks', () => importTeks(ta.value)));
+    k.appendChild(tombolModal('Batal', tutupModal));
+    bukaModal('Impor Desain', k);
+}
+
+function importTeks(teks) {
+    let obj;
+    try { obj = JSON.parse(teks); }
+    catch (e) { tutupModal(); tampilPesan('Teks bukan JSON yang valid'); return; }
+    const galat = validasiDesain(obj);
+    tutupModal();
+    if (galat) { tampilPesan(galat); return; }
+    muatDesain(obj);
+}
+
+// Memuat desain: ganti tema bila perlu, lalu tempatkan komponen satu per satu
+function muatDesain(d) {
+    if (comps.some(c => !c.permanen) && !confirm('Ganti desain sekarang?')) return;
+    if (d.tema === temaId && siapAset) {
+        riwayat = [];
+        comps = [];
+        pasangPermanen();
+        keBangun();
+        tempatkanDesain(d);
+    } else {
+        muatTema(d.tema).then(() => {
+            if (!siapAset) return;
+            keBangun();
+            tempatkanDesain(d);
+        });
+    }
+}
+
+// Komponen dicoba berulang sampai tidak ada yang bisa masuk, jadi urutan dalam file tidak penting
+function tempatkanDesain(d) {
+    let sisa = d.komponen.slice();
+    let masuk = 0, progres = true;
+    while (progres && sisa.length) {
+        progres = false;
+        const belum = [];
+        for (const k of sisa) {
+            const r = normalKomponen(k);
+            if (r && !cekTempat(r.id, r.ox, r.oy, r.rot)) {
+                comps.push(r);
+                bangunOcc();
+                masuk++;
+                progres = true;
+            } else {
+                belum.push(k);
+            }
+        }
+        sisa = belum;
+    }
+    bangunOcc();
+    if (sisa.length) tampilPesan('Dimuat ' + masuk + ' bagian, ' + sisa.length + ' dilewati karena tidak valid');
+    else tampilPesan('Desain dimuat: ' + masuk + ' bagian', PESAN_MS, '#86efac');
+}
+
+// Mengubah satu entri JSON menjadi komponen yang aman dipakai, atau null kalau rusak
+function normalKomponen(k) {
+    if (!k || typeof k !== 'object') return null;
+    if (!T.bentuk.includes(k.id)) return null;
+    if (!bentuk[k.id] || !bentuk[k.id].rot) return null;
+    if (!Number.isInteger(k.x) || !Number.isInteger(k.y)) return null;
+    const rot = Number.isInteger(k.rot) ? ((k.rot % 4) + 4) % 4 : 0;
+    return { id: k.id, ox: k.x, oy: k.y, rot };
+}
+
+// ==========================================
+// 10. DAFTAR KAPAL
+// ==========================================
+function fetchDaftar() {
+    return fetch(FILE_DAFTAR, { cache: 'no-store' })
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(o => {
+            if (!o || !Array.isArray(o.desain)) throw new Error('format');
+            daftarDesain = o.desain.filter(d => !validasiDesain(d));
+            daftarGalat = '';
+        })
+        .catch(() => {
+            daftarDesain = [];
+            daftarGalat = FILE_DAFTAR + ' belum bisa dimuat. Pastikan file ada di repo dan game dibuka lewat hosting.';
+        });
+}
+
+function bukaDaftar() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(paragraf('Memuat daftar...'));
+    bukaModal('Daftar Kapal', k);
+    fetchDaftar().then(() => {
+        k.innerHTML = '';
+        if (daftarGalat) {
+            k.appendChild(paragraf(daftarGalat));
+        } else if (daftarDesain.length === 0) {
+            k.appendChild(paragraf('Belum ada desain di ' + FILE_DAFTAR + '.'));
+        } else {
+            for (const d of daftarDesain) {
+                k.appendChild(tombolModal(d.nama + ' (' + TEMA[d.tema].nama + ')', () => {
+                    tutupModal();
+                    muatDesain(d);
+                }));
+            }
+        }
+        k.appendChild(tombolModal('Tutup', tutupModal));
+    });
+}
+
+// ==========================================
+// 11. MUAT TEMA
+// ==========================================
 // Memuat tema: ganti ukuran kanvas, muat gambar, pasang komponen permanen, lalu siapkan bilah
 function muatTema(id) {
     const tok = ++muatTok;
@@ -604,39 +906,35 @@ function muatTema(id) {
     ptrs.clear();
     pinch = null;
     mode = 'bangun';
-    bilah.classList.remove('sembunyi');
-    tombolMode.textContent = 'UJI';
+    segarkanUI();
 
     const hasil = {};
     return Promise.all(Object.entries(T.file).map(([k, f]) => muatBentuk(hasil, k, f))).then(() => {
         if (tok !== muatTok) return;
         bentuk = hasil;
         const galat = Object.values(bentuk).find(b => b.galat);
-        if (galat) { galatAset = galat.galat; buildBilah(); return; }
+        if (galat) { galatAset = galat.galat; buildBilah(); segarkanUI(); return; }
         pasangPermanen();
         fitBuild();
         siapAset = true;
         buildBilah();
+        segarkanUI();
     });
 }
 
 // ==========================================
-// 9. BILAH TOMBOL
+// 12. BILAH TOMBOL
 // ==========================================
 function buildBilah() {
     bilah.innerHTML = '';
     tombolDom = {};
-    const daftar = [{ id: 'geser', label: 'Geser', aksi: () => { alat = null; aksi = null; } }];
-    for (const n of T.bentuk) daftar.push({ id: n, label: NAMA[n] || n, aksi: () => pilihAlat(n) });
-    daftar.push(
+    const daftar = [
+        { id: 'geser', label: 'Geser', aksi: () => { alat = null; aksi = null; } },
+        { id: 'bentuk', label: 'Bentuk', aksi: bukaPanelBentuk },
         { id: 'putar', label: '↻ Putar', aksi: putarSiap },
         { id: 'hapus', label: 'Hapus', aksi: () => pilihAlat('hapus') },
-        { id: 'undo', label: 'Undo', aksi: undo },
-        { id: 'kosong', label: 'Kosong', aksi: kosongkan },
-        { id: 'tema', label: 'Tema', aksi: bukaTema },
-        { id: 'zin', label: '+', aksi: () => ubahZoom(1) },
-        { id: 'zout', label: '−', aksi: () => ubahZoom(-1) }
-    );
+        { id: 'undo', label: 'Undo', aksi: undo }
+    ];
     for (const t of daftar) {
         const b = document.createElement('button');
         b.textContent = t.label;
@@ -648,27 +946,38 @@ function buildBilah() {
 }
 
 function perbaruiTombol() {
-    for (const n of T.bentuk) {
-        if (tombolDom[n]) tombolDom[n].classList.toggle('aktif', alat === n);
-    }
-    if (tombolDom.geser) tombolDom.geser.classList.toggle('aktif', alat === null);
-    if (tombolDom.hapus) tombolDom.hapus.classList.toggle('aktif', alat === 'hapus');
-    if (tombolDom.putar) tombolDom.putar.disabled = !T.bentuk.includes(alat);
+    if (!tombolDom.geser) return;
+    const adaBentuk = T.bentuk.includes(alat);
+    tombolDom.geser.classList.toggle('aktif', alat === null);
+    tombolDom.bentuk.classList.toggle('aktif', adaBentuk);
+    tombolDom.bentuk.textContent = adaBentuk ? (NAMA[alat] || alat) : 'Bentuk';
+    tombolDom.hapus.classList.toggle('aktif', alat === 'hapus');
+    tombolDom.putar.disabled = !adaBentuk;
+}
+
+function buatZoom() {
+    const z = document.getElementById('zoom');
+    z.appendChild(tombolModal('+', () => ubahZoom(1)));
+    z.appendChild(tombolModal('−', () => ubahZoom(-1)));
 }
 
 tombolMode.addEventListener('click', () => {
-    mode = mode === 'bangun' ? 'uji' : 'bangun';
-    alat = null;
-    aksi = null;
-    holoSampai = 0;
-    if (mode === 'uji') fitUji(); else fitBuild();
-    tombolMode.textContent = mode === 'bangun' ? 'UJI' : 'EDIT';
-    bilah.classList.toggle('sembunyi', mode === 'uji');
-    perbaruiTombol();
+    if (mode === 'bangun') {
+        mode = 'uji';
+        alat = null;
+        aksi = null;
+        holoSampai = 0;
+        fitUji();
+        segarkanUI();
+    } else {
+        keBangun();
+    }
 });
+tombolMenu.addEventListener('click', bukaMenu);
+tombolSalin.addEventListener('click', salinDesain);
 
 // ==========================================
-// 10. GAMBAR
+// 13. GAMBAR
 // ==========================================
 function gambarSprite(id, rot, ox, oy, alpha) {
     const s = bentuk[id].rot[rot];
@@ -772,7 +1081,7 @@ function gambarStatus(now) {
     const g = statusGhost();
     if (pesanSementara && now < pesanSementara.sampai) {
         t = pesanSementara.teks;
-        warna = '#fca5a5';
+        warna = pesanSementara.warna;
     } else if (g) {
         t = g.alasan ? 'Tidak bisa: ' + g.alasan : 'Bisa ditaruh, lepas untuk meletakkan';
         warna = g.alasan ? '#fca5a5' : '#86efac';
@@ -846,7 +1155,7 @@ function loop(now) {
 }
 
 // ==========================================
-// 11. INPUT
+// 14. INPUT KANVAS
 // ==========================================
 kanvas.addEventListener('pointerdown', e => {
     e.preventDefault();
@@ -923,7 +1232,7 @@ kanvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 // ==========================================
-// 12. MULAI
+// 15. MULAI
 // ==========================================
 ukuranUlang();
 window.addEventListener('resize', () => {
@@ -931,6 +1240,8 @@ window.addEventListener('resize', () => {
     if (mode === 'bangun' && siapAset) fitBuild();
 });
 
+buatZoom();
+fetchDaftar();
 muatTema('stasiun');
 requestAnimationFrame(loop);
 </script>
