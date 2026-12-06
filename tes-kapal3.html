@@ -49,11 +49,22 @@ const SEG_WINDOW = 8;
 const JALUR_STEP = 6;
 const SUB = 4;                         // substep fisika per frame
 const ZOOM_MIN = 0.05, ZOOM_MAKS = 3, ZOOM_LANGKAH = 1.25;
-const RADIUS_SENTUH_KAPAL = 80;        // px layar. Area ini punya cara sentuh sendiri (langkah 2)
-const GESER_MIN = 6;                   // px layar, lebih dari ini dianggap geser
 const FILE_DAFTAR = 'daftar-kapal.json';
 const ID_UTAMA = 'pendorong32x48';
 const ID_SAMPING = 'samping16x16';
+
+// Sentuhan
+const RADIUS_SENTUH_KAPAL = 80;        // px layar, sentuh di sini = kapal
+const UJUNG_SENTUH = 90;               // px layar, sentuh di ujung rute = sambung
+const GESER_MIN = 6;                   // px layar, lebih dari ini dianggap geser
+const HOLD_MS = 250;                   // ms ditahan di kapal sebelum mode rute aktif
+
+// Pita dan bayangan
+const LEBAR_PITA = AREA_DEF * C;       // 70 sel x 16 px = 1120 px, sesuai kanvas kruiser
+const PITA_ALPHA = 0.22;
+const BAYANGAN_ALPHA = 0.35;
+const BAYANGAN_JARAK_DEKAT = 16;       // di bawah jarak ini bayangan tidak tampil
+const BAYANGAN_JARAK_JAUH = 160;       // di atas jarak ini bayangan tampil penuh
 
 const ASET = {
     kerangka: 'kerangkakruiser-384x528px.png',
@@ -78,6 +89,7 @@ const ctx = canvas.getContext('2d');
 let W = 0, H = 0;
 const kamera = { x: 0, y: 0, s: 0.6 };
 let kameraBebas = false;    // false: kamera mengikuti kapal. true: digeser pengguna
+let kapalDisorot = false;   // garis tepi kapal dipertebal (diatur lewat tap)
 const gbr = {};
 const bentuk = {};          // nama -> { rot[4], flip[4], fw, fh, minI, minJ }
 let AREA = AREA_DEF;
@@ -88,7 +100,8 @@ const kapal = {
     rute: [], seg: 0, target: null,
     namaDesain: '', Fx: 0, Fy: 0, pDem: 0, pAv: 0
 };
-let ptr = null;             // satu jari aktif: { id, sx, sy, lx, ly, moved, aksi }
+// Satu jari aktif. aksi: 'pan' | 'tunggu' (di kapal, belum ditahan) | 'rute' | 'sambung'
+let ptr = null;
 let draftPts = [];
 let pesan = '', pesanSampai = 0;
 
@@ -527,22 +540,40 @@ function titikDepan(p, jarak) {
     return r[r.length - 1];
 }
 
+// Daftar titik yang sedang digambar. Saat menyambung, bagian rute lama ikut di depannya.
+function previewList() {
+    if (ptr && ptr.aksi === 'sambung') return [...sisaRuteDepan(), ...draftPts.slice(1)];
+    return draftPts;
+}
+
+// Pasang rute dari daftar pratinjau. Tujuan = titik terakhir, dengan arah hadap.
 function kunciJalur() {
-    const list = sederhanakan(draftPts);
+    const list = sederhanakan(previewList());
     if (list.length < 2) return;
     const akhir = list[list.length - 1];
+    const prev = list[list.length - 2];
     kapal.rute = list;
     kapal.seg = 0;
-    kapal.target = { x: akhir.x, y: akhir.y };
-    tampilPesan('Pita dipasang');
+    kapal.target = { x: akhir.x, y: akhir.y, th: arahKe(akhir.x - prev.x, akhir.y - prev.y) };
+    tampilPesan('Tujuan dipasang');
+}
+
+function resetGerak() {
+    kapal.target = null;
+    kapal.rute = [];
+    kapal.seg = 0;
 }
 
 // ==========================================
-// 8. KAMERA: GESER DAN PUSAT
+// 8. KAMERA DAN SENTUHAN KAPAL
 // ==========================================
-// Kapal punya cara sentuh sendiri (langkah 2). Di langkah ini hanya area di luar radius itu yang menggeser kamera.
 function dekatKapal(p) {
     return Math.hypot(p.x - sx(kapal.x), p.y - sy(kapal.y)) < RADIUS_SENTUH_KAPAL;
+}
+
+function dekatUjung(p) {
+    if (!kapal.target) return false;
+    return Math.hypot(p.x - sx(kapal.target.x), p.y - sy(kapal.target.y)) < UJUNG_SENTUH;
 }
 
 function pusatKamera() {
@@ -550,6 +581,13 @@ function pusatKamera() {
     kamera.x = kapal.x;
     kamera.y = kapal.y;
     tampilPesan('Kamera ke kapal');
+}
+
+// Bayangan titik henti: transparan saat dekat, penuh saat jauh
+function alphaBayangan() {
+    const jarak = dist(kapal, kapal.target);
+    const f = clamp((jarak - BAYANGAN_JARAK_DEKAT) / (BAYANGAN_JARAK_JAUH - BAYANGAN_JARAK_DEKAT), 0, 1);
+    return BAYANGAN_ALPHA * f;
 }
 
 // ==========================================
@@ -569,41 +607,54 @@ function gambarGrid() {
     ctx.restore();
 }
 
-function gambarPita() {
-    if (!fisika) return;
+// Pita: garis tebal selebar kanvas kapal. Lebarnya ikut zoom.
+function gambarPita(list, warna) {
+    if (!list || list.length < 2) return;
     ctx.save();
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
-    if (ptr && draftPts.length > 1) {
-        ctx.strokeStyle = 'rgba(147,197,253,0.9)';
-        ctx.beginPath();
-        draftPts.forEach((p, i) => { const X = sx(p.x), Y = sy(p.y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
-        ctx.stroke();
-    } else if (kapal.target && kapal.rute.length > 1) {
-        const r = sisaRuteDepan();
-        ctx.strokeStyle = 'rgba(253,224,71,0.9)';
-        ctx.beginPath();
-        r.forEach((p, i) => { const X = sx(p.x), Y = sy(p.y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
-        ctx.stroke();
-    }
+    ctx.strokeStyle = warna;
+    ctx.globalAlpha = PITA_ALPHA;
+    ctx.lineWidth = LEBAR_PITA * kamera.s;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    list.forEach((p, i) => { const X = sx(p.x), Y = sy(p.y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+    ctx.stroke();
     ctx.restore();
 }
 
-function gambarKapal() {
+function gambarJalur() {
+    if (!fisika) return;
+    if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
+        gambarPita(previewList(), 'rgba(147,197,253,1)');
+        return;
+    }
+    if (kapal.target && kapal.rute.length >= 2) {
+        gambarPita(sisaRuteDepan(), 'rgba(253,224,71,1)');
+    }
+}
+
+// Gambar kapal di posisi (x, y) = COM, dengan rotasi th. Dipakai untuk kapal asli dan bayangan.
+function gambarKapalPada(x, y, th, alpha, sorot, efek) {
+    if (!fisika) return;
     const f = fisika;
     ctx.save();
-    ctx.translate(sx(kapal.x), sy(kapal.y));
+    ctx.globalAlpha = alpha;
+    ctx.translate(sx(x), sy(y));
     ctx.scale(kamera.s, kamera.s);
-    ctx.rotate(kapal.th);
+    ctx.rotate(th);
     ctx.imageSmoothingEnabled = false;
 
+    // Garis tepi tebal saat disorot. Catatan: shadow mahal kalau kapal besar.
+    if (sorot) { ctx.shadowColor = 'rgba(253,224,71,1)'; ctx.shadowBlur = 14; }
     for (const c of comps) {
         const s = sh(c);
         ctx.drawImage(s.canvas, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C);
     }
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
 
     // Api: arah mengikuti semburan, panjang mengikuti daya pendorong
-    if (gbr.efek) {
+    if (efek && gbr.efek) {
         for (const t of f.th) {
             if (t.t < 0.02) continue;
             const fw = t.tipe === 'utama' ? 28 : 14;
@@ -617,6 +668,29 @@ function gambarKapal() {
         }
     }
     ctx.restore();
+}
+
+function gambarBayangan() {
+    if (!fisika) return;
+    // Pratinjau saat sedang menggambar rute
+    if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
+        const list = previewList();
+        const last = list[list.length - 1];
+        const prev = list[list.length - 2];
+        const jauhDariPrev = dist(last, prev) > 0.5;
+        const th = jauhDariPrev ? arahKe(last.x - prev.x, last.y - prev.y) : kapal.th;
+        gambarKapalPada(last.x, last.y, th, BAYANGAN_ALPHA, false, false);
+    }
+    // Titik henti yang sudah dipasang
+    if (kapal.target) {
+        gambarKapalPada(kapal.target.x, kapal.target.y, kapal.target.th, alphaBayangan(), false, false);
+    }
+}
+
+function gambarKapal() {
+    if (!fisika) return;
+    const sorot = kapalDisorot || (ptr && ptr.aksi === 'tunggu');
+    gambarKapalPada(kapal.x, kapal.y, kapal.th, 1, sorot, true);
 }
 
 function gambarHUD() {
@@ -636,6 +710,7 @@ function gambarHUD() {
         baris.push('Heading: ' + ((kapal.th * 180 / Math.PI + 360) % 360).toFixed(0) + '°');
     }
     baris.push('Kamera: ' + (kameraBebas ? 'bebas (geser)' : 'ikut kapal'));
+    baris.push('Sentuh: ' + (ptr ? ptr.aksi : '-'));
     if (pesan && performance.now() < pesanSampai) baris.push(pesan);
 
     ctx.save();
@@ -656,8 +731,9 @@ function gambar() {
     ctx.fillStyle = '#07080d';
     ctx.fillRect(0, 0, W, H);
     gambarGrid();
-    gambarPita();
-    if (fisika) gambarKapal();
+    gambarJalur();
+    gambarBayangan();
+    gambarKapal();
     gambarHUD();
 }
 
@@ -742,31 +818,43 @@ function muatDesain(d) {
     kapal.x = fisika.cmx;
     kapal.y = fisika.cmy;
     kapal.vx = 0; kapal.vy = 0; kapal.th = 0; kapal.w = 0;
-    kapal.rute = []; kapal.seg = 0; kapal.target = null;
+    resetGerak();
     kapal.namaDesain = d.nama || '';
     kapal.Fx = 0; kapal.Fy = 0;
     kapal.pDem = 0; kapal.pAv = fisika.nInti * DAYA_SEL;
     kameraBebas = false;   // kapal baru dimuat: kamera kembali mengikuti kapal
+    kapalDisorot = false;
     tampilPesan('Dimuat ' + comps.length + ' bagian' + (hasil.galat ? ', ' + hasil.galat + ' dilewati' : ''));
 }
 
 // ==========================================
 // 11. INPUT
 // ==========================================
-// Satu jari saja. Jari kedua diabaikan di langkah ini (cubit-zoom ditunda ke langkah 2).
+// Satu jari saja. Jari kedua diabaikan (cubit-zoom ditunda).
 canvas.addEventListener('pointerdown', aman('pointerdown', e => {
     e.preventDefault();
     if (ptr) return;
     const p = posisi(e);
     canvas.setPointerCapture(e.pointerId);
-    ptr = { id: e.pointerId, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, aksi: '' };
-    if (fisika && dekatKapal(p)) {
-        // Cara sentuh kapal: tetap seperti sebelumnya, dirapikan di langkah 2
-        ptr.aksi = 'kapal';
-        draftPts = [{ x: kapal.x, y: kapal.y }];
-    } else {
-        ptr.aksi = 'pan';
+    const pt = { id: e.pointerId, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, aksi: 'pan', timer: null };
+    ptr = pt;
+
+    if (fisika && dekatUjung(p)) {
+        // Ujung rute: seret langsung untuk menyambung, tanpa tahan
+        pt.aksi = 'sambung';
+        draftPts = [{ x: kapal.target.x, y: kapal.target.y }];
+    } else if (fisika && dekatKapal(p)) {
+        // Kapal: tap = sorot. Tahan HOLD_MS lalu seret = gambar rute.
+        pt.aksi = 'tunggu';
+        pt.timer = setTimeout(() => {
+            if (ptr === pt && pt.aksi === 'tunggu') {
+                pt.aksi = 'rute';
+                draftPts = [{ x: kapal.x, y: kapal.y }];
+                tampilPesan('Seret ke tujuan');
+            }
+        }, HOLD_MS);
     }
+    // Selain itu: pan
 }));
 
 canvas.addEventListener('pointermove', aman('pointermove', e => {
@@ -774,13 +862,22 @@ canvas.addEventListener('pointermove', aman('pointermove', e => {
     e.preventDefault();
     const p = posisi(e);
     const dx = p.x - ptr.lx, dy = p.y - ptr.ly;
-    if (Math.hypot(p.x - ptr.sx, p.y - ptr.sy) > GESER_MIN) ptr.moved = true;
+
+    if (!ptr.moved && Math.hypot(p.x - ptr.sx, p.y - ptr.sy) > GESER_MIN) {
+        ptr.moved = true;
+        if (ptr.aksi === 'tunggu') {
+            // Digeser sebelum ditahan: dianggap geser kamera, bukan rute
+            clearTimeout(ptr.timer);
+            ptr.aksi = 'pan';
+            kapalDisorot = false;
+        }
+        if (ptr.aksi === 'pan') kameraBebas = true;
+    }
 
     if (ptr.aksi === 'pan') {
         kamera.x -= dx / kamera.s;
         kamera.y -= dy / kamera.s;
-        if (ptr.moved) kameraBebas = true;
-    } else if (ptr.aksi === 'kapal' && ptr.moved) {
+    } else if (ptr.aksi === 'rute' || ptr.aksi === 'sambung') {
         const w = { x: dariSX(p.x), y: dariSY(p.y) };
         const last = draftPts[draftPts.length - 1];
         if (Math.hypot(w.x - last.x, w.y - last.y) >= JALUR_STEP / kamera.s) draftPts.push(w);
@@ -790,13 +887,29 @@ canvas.addEventListener('pointermove', aman('pointermove', e => {
 
 canvas.addEventListener('pointerup', aman('pointerup', e => {
     if (!ptr || ptr.id !== e.pointerId) return;
-    if (ptr.aksi === 'kapal' && ptr.moved && draftPts.length >= 2) kunciJalur();
+    clearTimeout(ptr.timer);
+    if (ptr.aksi === 'tunggu') {
+        // Tap singkat di kapal: nyalakan atau matikan sorot
+        if (!ptr.moved) {
+            kapalDisorot = !kapalDisorot;
+            tampilPesan(kapalDisorot ? 'Kapal disorot' : 'Sorotan dilepas');
+        }
+    } else if (ptr.aksi === 'rute' || ptr.aksi === 'sambung') {
+        if (draftPts.length >= 2) kunciJalur();
+    } else if (ptr.aksi === 'pan') {
+        // Tap di area kosong: lepas sorot
+        if (!ptr.moved) kapalDisorot = false;
+    }
     draftPts = [];
     ptr = null;
 }));
 
 canvas.addEventListener('pointercancel', aman('pointercancel', e => {
-    if (ptr && ptr.id === e.pointerId) { ptr = null; draftPts = []; }
+    if (ptr && ptr.id === e.pointerId) {
+        clearTimeout(ptr.timer);
+        ptr = null;
+        draftPts = [];
+    }
 }));
 
 canvas.addEventListener('wheel', e => {
@@ -806,8 +919,7 @@ canvas.addEventListener('wheel', e => {
 
 document.getElementById('btn-pilih').addEventListener('click', bukaPilihKapal);
 document.getElementById('btn-berhenti').addEventListener('click', () => {
-    kapal.target = null;
-    kapal.rute = [];
+    resetGerak();
     tampilPesan('Berhenti');
 });
 document.getElementById('btn-pusat').addEventListener('click', pusatKamera);
