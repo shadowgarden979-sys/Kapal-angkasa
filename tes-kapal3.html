@@ -40,10 +40,9 @@ const V_E = 3000;                      // kecepatan semburan, m/s
 const DAYA_SEL = 2e9;                  // daya per sel inti, W
 const GAYA_UTAMA = 1e6;                // N per pendorong utama
 const GAYA_SAMPING = 167000;           // N per pendorong samping
-const V_JELAJAH = 40;                  // batas kecepatan jelajah, m/s
-const KV = 0.2, KH = 0.5, KD = 1.5;    // gain autopilot
+const KV = 0.2, KH = 0.5, KD = 1.5;    // gain kendali
 const ROT_FAKTOR = 1;                  // pengali torsi, untuk mengatur putaran
-const LOOK = 300;                      // jarak pandang pita, m
+const LOOK = 300;                      // jarak pandang pita, px dunia
 const TOL_SIMPLIF = 16;
 const SEG_WINDOW = 8;
 const JALUR_STEP = 6;
@@ -71,11 +70,17 @@ const TEBAL_TEPI = 8;                  // px dunia, tebal garis tepi saat disoro
 const A_LATERAL = 2;                   // m/s², percepatan lateral maksimum saat belok
 const AMBANG_BELOK = 0.3;              // rad (sekitar 17°), di bawah ini tidak dilengkungkan
 const BUSUR_LANGKAH = 0.1;             // rad per titik busur
+const LEBAR_LANGKAH = 16;              // px dunia, tiap langkah pelebaran tikungan
+const LEBAR_LANGKAH_MAKS = 120;        // batas jumlah langkah pelebaran
 const FAKTOR_SUDUT = [
     { maks: 0.30, f: 0.9 },
     { maks: 0.79, f: 0.6 },
     { maks: Infinity, f: 0.45 }
 ];
+
+// Batas jalur: lunak = mulai koreksi, keras = tepi pita (dan batas kecepatan turun)
+const KOREKSI_TEPI = 0.5;              // bagian dari setengah pita untuk batas lunak
+
 // Data jenis kapal yang dipakai untuk belok. Kruiser: lurus 40 m/s, laju putar 0.05 rad/s
 const JENIS_AKTIF = { lurus: 40, omega: 0.05 };
 
@@ -112,7 +117,8 @@ let fisika = null;          // { m, I, cmx, cmy, nInti, th[], remMax, n }
 const kapal = {
     x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0,
     rute: [], seg: 0, target: null,
-    namaDesain: '', Fx: 0, Fy: 0, pDem: 0, pAv: 0
+    namaDesain: '', Fx: 0, Fy: 0, pDem: 0, pAv: 0,
+    sim: 0                  // simpangan dari garis rute, px dunia (positif = kiri rute)
 };
 // Satu jari aktif. aksi: 'pan' | 'tunggu' (di kapal, belum ditahan) | 'rute' | 'sambung'
 let ptr = null;
@@ -359,32 +365,83 @@ function hitungFisika() {
     fisika = { m: n * KG_SEL, I, cmx, cmy, nInti, th, remMax, n };
 }
 
-// Autopilot: menghitung gaya dan torsi yang diinginkan agar kapal mengikuti pita
-function autopilot(m, I) {
-    let vdx = 0, vdy = 0, e = 0;
-    if (kapal.target) {
-        let tp, sisa;
-        const proj = updateSeg();
-        if (proj) { sisa = sisaRute(proj); tp = titikDepan(proj, LOOK); }
-        else { tp = { x: kapal.target.x, y: kapal.target.y }; sisa = dist(kapal, tp); }
+// Kecepatan belok yang aman untuk sudut tikungan tertentu (dari file 2)
+function kecepatanBelok(besarSudut) {
+    const belokMaks = A_LATERAL / JENIS_AKTIF.omega;
+    let f = FAKTOR_SUDUT[FAKTOR_SUDUT.length - 1].f;
+    for (const t of FAKTOR_SUDUT) {
+        if (besarSudut <= t.maks) { f = t.f; break; }
+    }
+    return Math.min(belokMaks, JENIS_AKTIF.lurus * f);
+}
 
-        if (sisa > 3) {
-            const dx = tp.x - kapal.x, dy = tp.y - kapal.y;
-            const L = Math.hypot(dx, dy) || 1;
-            // kecepatan maksimal yang masih bisa direm dengan pendorong lawan arah
-            const aRem = Math.max(0.05, fisika.remMax / m);
-            const v = Math.min(V_JELAJAH, Math.sqrt(2 * aRem * sisa));
-            vdx = dx / L * v; vdy = dy / L * v;
-            e = sudutSelisih(arahKe(dx, dy), kapal.th);
+// Jari-jari belok dari kecepatan belok
+function jariBelok(v) {
+    return v / JENIS_AKTIF.omega;
+}
+
+// Kendali gerak: mengikuti pita, koreksi tepi, dan batas belok dari file 2.
+// Tidak berhenti saat keluar jalur: kapal langsung diarahkan kembali sambil tetap bergerak.
+function autopilot(m, I) {
+    const k = kapal;
+    let hd = k.th, v = 0, e = 0;
+    k.sim = 0;
+
+    if (k.target) {
+        let tp, sisa, sim = 0;
+        const proj = updateSeg();
+        if (proj) {
+            sisa = sisaRute(proj);
+            tp = titikDepan(proj, LOOK);
+            sim = simpanganDariRute(proj);
         } else {
-            kapal.target = null;
-            kapal.rute = [];
+            tp = { x: k.target.x, y: k.target.y };
+            sisa = dist(k, tp);
+        }
+
+        if (sisa <= 3) {
+            k.target = null;
+            k.rute = [];
             tampilPesan('Sampai di tujuan');
+        } else {
+            k.sim = sim;
+            hd = arahKe(tp.x - k.x, tp.y - k.y);
+
+            // Koreksi tepi lunak: mulai menggeser arah kembali ke rute
+            const batasLunak = (LEBAR_PITA / 2) * KOREKSI_TEPI;
+            const batasKeras = LEBAR_PITA / 2;
+            const lewat = Math.abs(sim) - batasLunak;
+            if (proj && lewat > 0) {
+                const porsi = clamp(lewat / (batasKeras - batasLunak), 0, 1);
+                const koreksi = (sim > 0 ? -1 : 1) * porsi;
+                hd += koreksi * AMBANG_BELOK;
+            }
+
+            // Batas kecepatan belok dari file 2
+            e = sudutSelisih(hd, k.th);
+            const besarErr = Math.abs(e);
+            let vTarget = besarErr > AMBANG_BELOK ? kecepatanBelok(besarErr) : JENIS_AKTIF.lurus;
+
+            // Di luar tepi pita: kecepatan dibatasi ke nilai belok tajam, supaya kapal bisa kembali
+            if (proj && Math.abs(sim) > batasKeras) {
+                vTarget = Math.min(vTarget, kecepatanBelok(Math.PI / 2));
+            }
+
+            // Kecepatan tidak melebihi jarak yang masih bisa direm
+            const aRem = Math.max(0.05, fisika.remMax / m);
+            v = Math.min(vTarget, Math.sqrt(2 * aRem * sisa));
         }
     }
-    const Fx = m * KV * (vdx - kapal.vx) + HAMBAT * m * kapal.vx;
-    const Fy = m * KV * (vdy - kapal.vy) + HAMBAT * m * kapal.vy;
-    const tau = I * (KH * e - KD * kapal.w);
+
+    // Gaya menuju kecepatan yang diinginkan (searah hd)
+    const vdx = Math.sin(hd) * v;
+    const vdy = -Math.cos(hd) * v;
+    const Fx = m * KV * (vdx - k.vx) + HAMBAT * m * k.vx;
+    const Fy = m * KV * (vdy - k.vy) + HAMBAT * m * k.vy;
+
+    // Torsi menuju laju putar yang diinginkan, dibatasi laju putar maksimum (anti-berputar)
+    const wDes = clamp(KH * e, -JENIS_AKTIF.omega, JENIS_AKTIF.omega);
+    const tau = I * KD * (wDes - k.w);
     return { Fx, Fy, tau };
 }
 
@@ -464,9 +521,10 @@ function langkah(dt) {
     kapal.x += kapal.vx * dt;
     kapal.y += kapal.vy * dt;
 
-    // Rotasi
+    // Rotasi, dengan laju putar dibatasi
     const alpha = tau * ROT_FAKTOR / I - HAMBAT_PUTAR * kapal.w;
     kapal.w += alpha * dt;
+    kapal.w = clamp(kapal.w, -JENIS_AKTIF.omega, JENIS_AKTIF.omega);
     kapal.th += kapal.w * dt;
 
     kapal.Fx = Fx; kapal.Fy = Fy;
@@ -500,23 +558,8 @@ function sederhanakan(pts) {
     return out;
 }
 
-// Kecepatan belok yang aman untuk sudut tikungan tertentu (dari file 2)
-function kecepatanBelok(besarSudut) {
-    const belokMaks = A_LATERAL / JENIS_AKTIF.omega;
-    let f = FAKTOR_SUDUT[FAKTOR_SUDUT.length - 1].f;
-    for (const t of FAKTOR_SUDUT) {
-        if (besarSudut <= t.maks) { f = t.f; break; }
-    }
-    return Math.min(belokMaks, JENIS_AKTIF.lurus * f);
-}
-
-// Jari-jari belok dari kecepatan belok
-function jariBelok(v) {
-    return v / JENIS_AKTIF.omega;
-}
-
-// Lengkung di titik P antara segmen A-P dan P-B. Null jika tikungan terlalu kecil atau tidak muat.
-function busurTikungan(A, P, B) {
+// Geometri satu sudut rute: A -> P -> B. Null kalau tidak bisa dihitung.
+function geometriTikungan(A, P, B) {
     const d1 = { x: A.x - P.x, y: A.y - P.y };
     const d2 = { x: B.x - P.x, y: B.y - P.y };
     const l1 = Math.hypot(d1.x, d1.y), l2 = Math.hypot(d2.x, d2.y);
@@ -525,21 +568,23 @@ function busurTikungan(A, P, B) {
     const u2 = { x: d2.x / l2, y: d2.y / l2 };
     const cosA = clamp(u1.x * u2.x + u1.y * u2.y, -1, 1);
     const sudut = Math.acos(cosA);
-    const belok = Math.PI - sudut;
-    if (belok < AMBANG_BELOK) return null;
-
-    const v = kecepatanBelok(belok);
-    const R = jariBelok(v);
-    const jarakTangen = R / Math.tan(sudut / 2);
-    if (jarakTangen > Math.min(l1, l2)) return null;
-
-    const T1 = { x: P.x + u1.x * jarakTangen, y: P.y + u1.y * jarakTangen };
-    const T2 = { x: P.x + u2.x * jarakTangen, y: P.y + u2.y * jarakTangen };
     const bis = { x: u1.x + u2.x, y: u1.y + u2.y };
     const lb = Math.hypot(bis.x, bis.y);
     if (lb < 1e-6) return null;
-    const jarakPusat = R / Math.sin(sudut / 2);
-    const C0 = { x: P.x + (bis.x / lb) * jarakPusat, y: P.y + (bis.y / lb) * jarakPusat };
+    return { u1, u2, l1, l2, sudut, belok: Math.PI - sudut, bis: { x: bis.x / lb, y: bis.y / lb } };
+}
+
+// Lengkung untuk sudut P. Null kalau panjang segmen tidak cukup.
+function busurDariGeometri(P, g) {
+    const v = kecepatanBelok(g.belok);
+    const R = jariBelok(v);
+    const jarakTangen = R / Math.tan(g.sudut / 2);
+    if (jarakTangen > Math.min(g.l1, g.l2)) return null;
+
+    const T1 = { x: P.x + g.u1.x * jarakTangen, y: P.y + g.u1.y * jarakTangen };
+    const T2 = { x: P.x + g.u2.x * jarakTangen, y: P.y + g.u2.y * jarakTangen };
+    const jarakPusat = R / Math.sin(g.sudut / 2);
+    const C0 = { x: P.x + g.bis.x * jarakPusat, y: P.y + g.bis.y * jarakPusat };
     const a1 = Math.atan2(T1.y - C0.y, T1.x - C0.x);
     const a2 = Math.atan2(T2.y - C0.y, T2.x - C0.x);
     const da = sudutSelisih(a2, a1);
@@ -552,16 +597,27 @@ function busurTikungan(A, P, B) {
     return { T1, T2, titik };
 }
 
-// Ganti setiap sudut tajam dengan lengkung. Titik awal dan akhir tetap.
+// Lintasan tikungan diperlebar: titik sudut digeser menjauh dari dalam tikungan
+// sampai lengkung muat. Lebar pita tetap; lintasannya yang memanjang.
 function lebarkanTikungan(pts) {
     if (pts.length < 3) return pts;
     const out = [pts[0]];
     for (let i = 1; i < pts.length - 1; i++) {
-        const b = busurTikungan(pts[i - 1], pts[i], pts[i + 1]);
-        if (b) {
-            out.push(b.T1, ...b.titik.slice(1, -1), b.T2);
+        const A = pts[i - 1], B = pts[i + 1];
+        let P = pts[i];
+        let busur = null;
+        for (let k = 0; k <= LEBAR_LANGKAH_MAKS; k++) {
+            const g = geometriTikungan(A, P, B);
+            if (!g || g.belok < AMBANG_BELOK) break;      // lurus atau tidak bisa dihitung
+            busur = busurDariGeometri(P, g);
+            if (busur) break;                             // lengkung sudah muat
+            // Tidak muat: geser P keluar dari dalam tikungan
+            P = { x: P.x - g.bis.x * LEBAR_LANGKAH, y: P.y - g.bis.y * LEBAR_LANGKAH };
+        }
+        if (busur) {
+            out.push(busur.T1, ...busur.titik.slice(1, -1), busur.T2);
         } else {
-            out.push(pts[i]);
+            out.push(P);                                  // titik (mungkin sudah digeser)
         }
     }
     out.push(pts[pts.length - 1]);
@@ -584,6 +640,17 @@ function proyeksiDariSeg(fromSeg) {
         if (!best || d < best.d) best = { seg: i, x: px, y: py, d };
     }
     return best;
+}
+
+// Simpangan tegak lurus dari garis rute. Positif = ke kiri arah rute.
+function simpanganDariRute(p) {
+    const r = kapal.rute;
+    const a = r[p.seg], b = r[p.seg + 1];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const L = Math.hypot(dx, dy);
+    if (L < 1) return 0;
+    const nx = -dy / L, ny = dx / L;
+    return (kapal.x - p.x) * nx + (kapal.y - p.y) * ny;
 }
 
 function updateSeg() {
@@ -628,7 +695,7 @@ function previewList() {
     return draftPts;
 }
 
-// Pasang rute: sederhanakan, lalu lengkungkan tikungan. Tujuan = titik terakhir, dengan arah hadap.
+// Pasang rute: sederhanakan, lalu lebarkan tikungan. Tujuan = titik terakhir, dengan arah hadap.
 function kunciJalur() {
     let list = sederhanakan(previewList());
     if (list.length < 2) return;
@@ -834,9 +901,11 @@ function gambarHUD() {
         baris.push('Kapal: ' + kapal.namaDesain);
         baris.push('Massa: ' + fisika.m.toLocaleString('id-ID') + ' ton');
         baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
+        baris.push('Laju putar: ' + kapal.w.toFixed(3) + ' rad/s');
         baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
         baris.push('Daya: ' + (kapal.pDem / 1e9).toFixed(2) + ' / ' + (kapal.pAv / 1e9).toFixed(1) + ' GW');
         baris.push('Pendorong aktif: ' + aktif + ' / ' + fisika.th.length);
+        baris.push('Simpangan: ' + kapal.sim.toFixed(0) + ' px');
         baris.push('Status: ' + (kapal.target ? 'menuju tujuan' : 'diam'));
         baris.push('Heading: ' + ((kapal.th * 180 / Math.PI + 360) % 360).toFixed(0) + '°');
     }
@@ -955,6 +1024,7 @@ function muatDesain(d) {
     kapal.namaDesain = d.nama || '';
     kapal.Fx = 0; kapal.Fy = 0;
     kapal.pDem = 0; kapal.pAv = fisika.nInti * DAYA_SEL;
+    kapal.sim = 0;
     kameraBebas = false;   // kapal baru dimuat: kamera kembali mengikuti kapal
     kapalDisorot = false;
     tampilPesan('Dimuat ' + comps.length + ' bagian' + (hasil.galat ? ', ' + hasil.galat + ' dilewati' : ''));
