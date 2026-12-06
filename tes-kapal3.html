@@ -59,12 +59,13 @@ const UJUNG_SENTUH = 90;               // px layar, sentuh di ujung rute = sambu
 const GESER_MIN = 6;                   // px layar, lebih dari ini dianggap geser
 const HOLD_MS = 250;                   // ms ditahan di kapal sebelum mode rute aktif
 
-// Pita dan bayangan
+// Pita, bayangan, dan garis tepi
 const LEBAR_PITA = AREA_DEF * C;       // 70 sel x 16 px = 1120 px, sesuai kanvas kruiser
 const PITA_ALPHA = 0.22;
 const BAYANGAN_ALPHA = 0.35;
 const BAYANGAN_JARAK_DEKAT = 16;       // di bawah jarak ini bayangan tidak tampil
 const BAYANGAN_JARAK_JAUH = 160;       // di atas jarak ini bayangan tampil penuh
+const TEBAL_TEPI = 8;                  // px dunia, tebal garis tepi saat disorot
 
 const ASET = {
     kerangka: 'kerangkakruiser-384x528px.png',
@@ -90,6 +91,7 @@ let W = 0, H = 0;
 const kamera = { x: 0, y: 0, s: 0.6 };
 let kameraBebas = false;    // false: kamera mengikuti kapal. true: digeser pengguna
 let kapalDisorot = false;   // garis tepi kapal dipertebal (diatur lewat tap)
+let garisTepi = null;       // { img, x, y }: garis tepi kapal, dibuat sekali saat kapal dimuat
 const gbr = {};
 const bentuk = {};          // nama -> { rot[4], flip[4], fw, fh, minI, minJ }
 let AREA = AREA_DEF;
@@ -590,6 +592,55 @@ function alphaBayangan() {
     return BAYANGAN_ALPHA * f;
 }
 
+// Garis tepi kapal: hanya kontur luar, dibuat SEKALI saat kapal dimuat.
+// Caranya: siluet kapal dibuat dari sel, diperbesar ke segala arah, lalu bagian dalamnya dihapus.
+function buatGarisTepi() {
+    garisTepi = null;
+    if (!fisika) return;
+    const f = fisika;
+    const semua = [];
+    let minI = Infinity, minJ = Infinity, maksI = -Infinity, maksJ = -Infinity;
+    for (const c of comps) {
+        for (const [i, j] of cellAbs(c)) {
+            semua.push([i, j]);
+            if (i < minI) minI = i;
+            if (j < minJ) minJ = j;
+            if (i > maksI) maksI = i;
+            if (j > maksJ) maksJ = j;
+        }
+    }
+    if (semua.length === 0) return;
+
+    const pad = TEBAL_TEPI;
+    const lebar = (maksI - minI + 1) * C + pad * 2;
+    const tinggi = (maksJ - minJ + 1) * C + pad * 2;
+
+    // Siluet solid
+    const siluet = document.createElement('canvas');
+    siluet.width = lebar; siluet.height = tinggi;
+    const gs = siluet.getContext('2d');
+    gs.fillStyle = '#fde68a';
+    for (const [i, j] of semua) gs.fillRect(pad + (i - minI) * C, pad + (j - minJ) * C, C, C);
+
+    // Siluet diperbesar ke 16 arah, lalu bagian dalam (siluet asli) dihapus
+    const tepi = document.createElement('canvas');
+    tepi.width = lebar; tepi.height = tinggi;
+    const gt = tepi.getContext('2d');
+    for (let k = 0; k < 16; k++) {
+        const a = k / 16 * 2 * Math.PI;
+        gt.drawImage(siluet, Math.cos(a) * pad, Math.sin(a) * pad);
+    }
+    gt.globalCompositeOperation = 'destination-out';
+    gt.drawImage(siluet, 0, 0);
+
+    // Posisi di dunia, sama dengan cara sel digambar (relatif COM)
+    garisTepi = {
+        img: tepi,
+        x: minI * C - f.cmx - pad,
+        y: minJ * C - f.cmy - pad
+    };
+}
+
 // ==========================================
 // 9. GAMBAR
 // ==========================================
@@ -644,14 +695,13 @@ function gambarKapalPada(x, y, th, alpha, sorot, efek) {
     ctx.rotate(th);
     ctx.imageSmoothingEnabled = false;
 
-    // Garis tepi tebal saat disorot. Catatan: shadow mahal kalau kapal besar.
-    if (sorot) { ctx.shadowColor = 'rgba(253,224,71,1)'; ctx.shadowBlur = 14; }
     for (const c of comps) {
         const s = sh(c);
         ctx.drawImage(s.canvas, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C);
     }
-    ctx.shadowBlur = 0;
-    ctx.shadowColor = 'transparent';
+
+    // Garis tepi: satu gambar, bukan per sel
+    if (sorot && garisTepi) ctx.drawImage(garisTepi.img, garisTepi.x, garisTepi.y);
 
     // Api: arah mengikuti semburan, panjang mengikuti daya pendorong
     if (efek && gbr.efek) {
@@ -815,6 +865,7 @@ function muatDesain(d) {
     if (hasil.list.length === 0) { tampilPesan('Desain kosong atau tidak valid'); return; }
     comps = hasil.list;
     hitungFisika();
+    buatGarisTepi();
     kapal.x = fisika.cmx;
     kapal.y = fisika.cmy;
     kapal.vx = 0; kapal.vy = 0; kapal.th = 0; kapal.w = 0;
