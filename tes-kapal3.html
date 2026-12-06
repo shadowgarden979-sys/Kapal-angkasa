@@ -67,6 +67,18 @@ const BAYANGAN_JARAK_DEKAT = 16;       // di bawah jarak ini bayangan tidak tamp
 const BAYANGAN_JARAK_JAUH = 160;       // di atas jarak ini bayangan tampil penuh
 const TEBAL_TEPI = 8;                  // px dunia, tebal garis tepi saat disorot
 
+// Rute: pelebaran tikungan
+const A_LATERAL = 2;                   // m/s², percepatan lateral maksimum saat belok
+const AMBANG_BELOK = 0.3;              // rad (sekitar 17°), di bawah ini tidak dilengkungkan
+const BUSUR_LANGKAH = 0.1;             // rad per titik busur
+const FAKTOR_SUDUT = [
+    { maks: 0.30, f: 0.9 },
+    { maks: 0.79, f: 0.6 },
+    { maks: Infinity, f: 0.45 }
+];
+// Data jenis kapal yang dipakai untuk belok. Kruiser: lurus 40 m/s, laju putar 0.05 rad/s
+const JENIS_AKTIF = { lurus: 40, omega: 0.05 };
+
 const ASET = {
     kerangka: 'kerangkakruiser-384x528px.png',
     inti: 'intikruiser-384x528px.png',
@@ -488,6 +500,74 @@ function sederhanakan(pts) {
     return out;
 }
 
+// Kecepatan belok yang aman untuk sudut tikungan tertentu (dari file 2)
+function kecepatanBelok(besarSudut) {
+    const belokMaks = A_LATERAL / JENIS_AKTIF.omega;
+    let f = FAKTOR_SUDUT[FAKTOR_SUDUT.length - 1].f;
+    for (const t of FAKTOR_SUDUT) {
+        if (besarSudut <= t.maks) { f = t.f; break; }
+    }
+    return Math.min(belokMaks, JENIS_AKTIF.lurus * f);
+}
+
+// Jari-jari belok dari kecepatan belok
+function jariBelok(v) {
+    return v / JENIS_AKTIF.omega;
+}
+
+// Lengkung di titik P antara segmen A-P dan P-B. Null jika tikungan terlalu kecil atau tidak muat.
+function busurTikungan(A, P, B) {
+    const d1 = { x: A.x - P.x, y: A.y - P.y };
+    const d2 = { x: B.x - P.x, y: B.y - P.y };
+    const l1 = Math.hypot(d1.x, d1.y), l2 = Math.hypot(d2.x, d2.y);
+    if (l1 < 1 || l2 < 1) return null;
+    const u1 = { x: d1.x / l1, y: d1.y / l1 };
+    const u2 = { x: d2.x / l2, y: d2.y / l2 };
+    const cosA = clamp(u1.x * u2.x + u1.y * u2.y, -1, 1);
+    const sudut = Math.acos(cosA);
+    const belok = Math.PI - sudut;
+    if (belok < AMBANG_BELOK) return null;
+
+    const v = kecepatanBelok(belok);
+    const R = jariBelok(v);
+    const jarakTangen = R / Math.tan(sudut / 2);
+    if (jarakTangen > Math.min(l1, l2)) return null;
+
+    const T1 = { x: P.x + u1.x * jarakTangen, y: P.y + u1.y * jarakTangen };
+    const T2 = { x: P.x + u2.x * jarakTangen, y: P.y + u2.y * jarakTangen };
+    const bis = { x: u1.x + u2.x, y: u1.y + u2.y };
+    const lb = Math.hypot(bis.x, bis.y);
+    if (lb < 1e-6) return null;
+    const jarakPusat = R / Math.sin(sudut / 2);
+    const C0 = { x: P.x + (bis.x / lb) * jarakPusat, y: P.y + (bis.y / lb) * jarakPusat };
+    const a1 = Math.atan2(T1.y - C0.y, T1.x - C0.x);
+    const a2 = Math.atan2(T2.y - C0.y, T2.x - C0.x);
+    const da = sudutSelisih(a2, a1);
+    const titik = [];
+    const n = Math.max(2, Math.ceil(Math.abs(da) / BUSUR_LANGKAH));
+    for (let i = 0; i <= n; i++) {
+        const a = a1 + da * (i / n);
+        titik.push({ x: C0.x + R * Math.cos(a), y: C0.y + R * Math.sin(a) });
+    }
+    return { T1, T2, titik };
+}
+
+// Ganti setiap sudut tajam dengan lengkung. Titik awal dan akhir tetap.
+function lebarkanTikungan(pts) {
+    if (pts.length < 3) return pts;
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+        const b = busurTikungan(pts[i - 1], pts[i], pts[i + 1]);
+        if (b) {
+            out.push(b.T1, ...b.titik.slice(1, -1), b.T2);
+        } else {
+            out.push(pts[i]);
+        }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+}
+
 function proyeksiDariSeg(fromSeg) {
     const r = kapal.rute;
     if (r.length < 2) return null;
@@ -548,12 +628,13 @@ function previewList() {
     return draftPts;
 }
 
-// Pasang rute dari daftar pratinjau. Tujuan = titik terakhir, dengan arah hadap.
+// Pasang rute: sederhanakan, lalu lengkungkan tikungan. Tujuan = titik terakhir, dengan arah hadap.
 function kunciJalur() {
-    const list = sederhanakan(previewList());
+    let list = sederhanakan(previewList());
     if (list.length < 2) return;
     const akhir = list[list.length - 1];
     const prev = list[list.length - 2];
+    list = lebarkanTikungan(list);
     kapal.rute = list;
     kapal.seg = 0;
     kapal.target = { x: akhir.x, y: akhir.y, th: arahKe(akhir.x - prev.x, akhir.y - prev.y) };
@@ -761,6 +842,7 @@ function gambarHUD() {
     }
     baris.push('Kamera: ' + (kameraBebas ? 'bebas (geser)' : 'ikut kapal'));
     baris.push('Sentuh: ' + (ptr ? ptr.aksi : '-'));
+    baris.push('Titik rute: ' + kapal.rute.length);
     if (pesan && performance.now() < pesanSampai) baris.push(pesan);
 
     ctx.save();
