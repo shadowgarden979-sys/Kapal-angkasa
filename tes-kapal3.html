@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Tes Gerak Kapal</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
+canvas#kanvas{position:fixed;inset:0;display:block;touch-action:none}
+button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;border-radius:4px;min-height:44px;cursor:pointer}
+#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:8px;background:rgba(0,0,0,0.7);z-index:2}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;z-index:5;padding:12px}
+#modal .kotak{background:#07080d;border:2px solid #fde68a;padding:12px;max-width:100%;max-height:85vh;overflow:auto;border-radius:6px;min-width:250px}
+.kolom{display:flex;flex-direction:column;gap:8px}
+.sembunyi{display:none !important}
+</style>
+</head>
+<body>
+<canvas id="kanvas"></canvas>
+<div id="bilah">
+    <button id="btn-pilih">Pilih Kapal</button>
+    <button id="btn-berhenti">Berhenti</button>
+    <button id="btn-zin">+</button>
+    <button id="btn-zout">−</button>
+</div>
+<div id="modal" class="sembunyi"><div class="kotak"><div id="modal-isi"></div></div></div>
+
+<script>
+// ==========================================
+// 1. KONFIGURASI
+// ==========================================
+const C = 16;                          // 1 sel = 16 px = 16 m
+const AREA_DEF = 70;
+const KG_SEL = 1000;                   // 1 sel = 1 ton
+const HAMBAT = 0.01;                   // hambatan linear, per detik
+const HAMBAT_PUTAR = 0.01;             // hambatan putar, per detik
+const V_E = 3000;                      // kecepatan semburan, m/s
+const DAYA_SEL = 2e9;                  // daya per sel inti, W
+const GAYA_UTAMA = 1e6;                // N per pendorong utama
+const GAYA_SAMPING = 167000;           // N per pendorong samping
+const V_JELAJAH = 40;                  // batas kecepatan jelajah, m/s
+const KV = 0.2, KH = 0.5, KD = 1.5;    // gain autopilot
+const ROT_FAKTOR = 1;                  // pengali torsi, untuk mengatur putaran
+const LOOK = 300;                      // jarak pandang pita, m
+const TOL_SIMPLIF = 16;
+const SEG_WINDOW = 8;
+const JALUR_STEP = 6;
+const SUB = 4;                         // substep fisika per frame
+const ZOOM_MIN = 0.05, ZOOM_MAKS = 3, ZOOM_LANGKAH = 1.25;
+const FILE_DAFTAR = 'daftar-kapal.json';
+const ID_UTAMA = 'pendorong32x48';
+const ID_SAMPING = 'samping16x16';
+
+const ASET = {
+    kerangka: 'kerangkakruiser-384x528px.png',
+    inti: 'intikruiser-384x528px.png',
+    sel16x16: 'sel-16x16px.png',
+    sel16x48: 'sel-16x48px.png',
+    miringkiri16x48: 'selmiringkiri-16x48px.png',
+    miringkanan16x48: 'selmiringkanan-16x48px.png',
+    miringkiri32x96: 'selmiringkiri-32x96px.png',
+    miringkanan32x96: 'selmiringkanan-32x96px.png',
+    pendorong32x48: 'pendorong-32x48px.png',
+    pendorong16x32: 'pendorong-16x32px.png',
+    samping16x16: 'pendorongsamping-16x16px.png',
+    efek: 'efek-pendorong.png'
+};
+
+// ==========================================
+// 2. STATUS
+// ==========================================
+const canvas = document.getElementById('kanvas');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0;
+const kamera = { x: 0, y: 0, s: 0.6 };
+const gbr = {};
+const bentuk = {};          // nama -> { rot[4], flip[4], fw, fh, minI, minJ }
+let AREA = AREA_DEF;
+let comps = [];             // { id, ox, oy, rot, flip, permanen }
+let fisika = null;          // { m, I, cmx, cmy, nInti, th[], remMax }
+const kapal = {
+    x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0,
+    rute: [], seg: 0, target: null,
+    namaDesain: '', Fx: 0, Fy: 0, pDem: 0, pAv: 0
+};
+let ptr = null;
+let draftPts = [];
+let pesan = '', pesanSampai = 0;
+
+const kunci = (i, j) => i + ',' + j;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function sudutSelisih(a, b) {
+    let d = a - b;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    return d;
+}
+// Arah hadap kapal: (sin th, -cos th), sama dengan canvas rotate(th)
+function arahKe(dx, dy) { return Math.atan2(dx, -dy); }
+function tampilPesan(t) { pesan = t; pesanSampai = performance.now() + 2500; }
+
+function ukuranUlang() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+}
+const sx = x => (x - kamera.x) * kamera.s + W / 2;
+const sy = y => (y - kamera.y) * kamera.s + H / 2;
+const dariSX = v => (v - W / 2) / kamera.s + kamera.x;
+const dariSY = v => (v - H / 2) / kamera.s + kamera.y;
+
+// ==========================================
+// 3. BENTUK DARI GAMBAR (sama dengan build)
+// ==========================================
+function bacaBentuk(img) {
+    const SW = img.naturalWidth, SH = img.naturalHeight;
+    const full = document.createElement('canvas');
+    full.width = SW; full.height = SH;
+    const gf = full.getContext('2d');
+    gf.imageSmoothingEnabled = false;
+    gf.drawImage(img, 0, 0);
+    const d = gf.getImageData(0, 0, SW, SH).data;
+
+    const kotak = new Set();
+    let minI = Infinity, minJ = Infinity, maksI = -1, maksJ = -1;
+    for (let j = 0; j < SH; j++) {
+        for (let i = 0; i < SW; i++) {
+            if (d[(j * SW + i) * 4 + 3] > 0) {
+                const ci = i >> 4, cj = j >> 4;
+                kotak.add(ci + ',' + cj);
+                if (ci < minI) minI = ci;
+                if (cj < minJ) minJ = cj;
+                if (ci > maksI) maksI = ci;
+                if (cj > maksJ) maksJ = cj;
+            }
+        }
+    }
+    if (kotak.size === 0) throw new Error('gambar kosong');
+
+    const w = maksI - minI + 1, h = maksJ - minJ + 1;
+    const crop = document.createElement('canvas');
+    crop.width = w * C; crop.height = h * C;
+    const gc = crop.getContext('2d');
+    gc.imageSmoothingEnabled = false;
+    gc.drawImage(full, -minI * C, -minJ * C);
+
+    const cells = [...kotak].map(k => {
+        const [i, j] = k.split(',').map(Number);
+        return [i - minI, j - minJ];
+    });
+
+    const rot = [];
+    let cur = { w, h, cells, canvas: crop };
+    for (let r = 0; r < 4; r++) { rot.push(cur); cur = putarCanvas(cur); }
+    const flip = rot.map(flipCanvas);
+    return { rot, flip, fw: Math.ceil(SW / C), fh: Math.ceil(SH / C), minI, minJ };
+}
+
+// Putar 90 derajat searah jarum jam
+function putarCanvas(s) {
+    const c = document.createElement('canvas');
+    c.width = s.h * C; c.height = s.w * C;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.setTransform(0, 1, -1, 0, s.h * C, 0);
+    g.drawImage(s.canvas, 0, 0);
+    return { w: s.h, h: s.w, cells: s.cells.map(([i, j]) => [s.h - 1 - j, i]), canvas: c };
+}
+
+// Cermin horizontal
+function flipCanvas(s) {
+    const c = document.createElement('canvas');
+    c.width = s.w * C; c.height = s.h * C;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.translate(c.width, 0);
+    g.scale(-1, 1);
+    g.drawImage(s.canvas, 0, 0);
+    return { w: s.w, h: s.h, cells: s.cells.map(([x, y]) => [s.w - 1 - x, y]), canvas: c };
+}
+
+function muatAset() {
+    return Promise.all(Object.entries(ASET).map(([k, f]) => new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => { gbr[k] = im; res(); };
+        im.onerror = () => rej(new Error('Gagal memuat ' + f));
+        im.src = f;
+    })));
+}
+
+function sh(c) {
+    const b = bentuk[c.id];
+    return c.flip ? b.flip[c.rot] : b.rot[c.rot];
+}
+function cellAbs(c) {
+    return sh(c).cells.map(([x, y]) => [c.ox + x, c.oy + y]);
+}
+function sameSet(a, b) {
+    if (a.length !== b.length) return false;
+    const s = new Set(a.map(([i, j]) => kunci(i, j)));
+    return b.every(([i, j]) => s.has(kunci(i, j)));
+}
+
+// ==========================================
+// 4. MUAT DESAIN DARI DAFTAR
+// ==========================================
+function urai(teks) {
+    if (typeof teks !== 'string') return null;
+    const hasil = new Array(AREA).fill(false);
+    let i = 0;
+    for (const raw of teks.split(',')) {
+        const t = raw.trim();
+        if (t === '') continue;
+        if (t === '.') { if (i >= AREA) return null; i++; continue; }
+        const m = /^(sel|kosong) x(\d+)$/.exec(t);
+        if (!m) return null;
+        const n = parseInt(m[2], 10);
+        if (n < 1 || i + n > AREA) return null;
+        if (m[1] === 'sel') for (let q = 0; q < n; q++) hasil[i + q] = true;
+        i += n;
+    }
+    return i === AREA ? hasil : null;
+}
+
+// Kerangka dan inti dipasang di tengah, sama seperti build
+function pasangPermanen() {
+    const k = bentuk.kerangka, n = bentuk.inti;
+    const fx = Math.round(AREA / 2 - k.fw / 2);
+    const fy = Math.round(AREA / 2 - k.fh / 2);
+    return [
+        { id: 'kerangka', ox: fx + k.minI, oy: fy + k.minJ, rot: 0, flip: false, permanen: true },
+        { id: 'inti', ox: fx + n.minI, oy: fy + n.minJ, rot: 0, flip: false, permanen: true }
+    ];
+}
+
+function bentukDariDesain(d) {
+    AREA = d.area || AREA_DEF;
+    const list = pasangPermanen();
+    const occ = new Set();
+    for (const c of list) for (const [i, j] of cellAbs(c)) occ.add(kunci(i, j));
+    let galat = 0;
+    const tambah = c => {
+        const cs = cellAbs(c);
+        if (cs.some(([i, j]) => occ.has(kunci(i, j)))) return false;
+        cs.forEach(([i, j]) => occ.add(kunci(i, j)));
+        list.push(c);
+        return true;
+    };
+
+    for (const e of d.bentuk || []) {
+        if (!e || !bentuk[e.id] || e.id === 'kerangka' || e.id === 'inti' ||
+            !Number.isInteger(e.x) || !Number.isInteger(e.y)) { galat++; continue; }
+        const rot = ((e.rot || 0) % 4 + 4) % 4;
+        const a = { id: e.id, ox: e.x, oy: e.y, rot, flip: false, permanen: false };
+        if (!tambah(a)) { galat++; continue; }
+        if (e.cermin === true) {
+            const s = sh(a);
+            const b = { id: e.id, ox: AREA - e.x - s.w, oy: e.y, rot, flip: true, permanen: false };
+            if (sameSet(cellAbs(a), cellAbs(b))) continue;
+            if (!tambah(b)) galat++;
+        }
+    }
+
+    if (Array.isArray(d.baris) && d.baris.length === AREA) {
+        for (let j = 0; j < AREA; j++) {
+            const baris = urai(d.baris[j]);
+            if (!baris) { galat++; continue; }
+            for (let i = 0; i < AREA; i++) {
+                if (baris[i] && !occ.has(kunci(i, j))) {
+                    tambah({ id: 'sel16x16', ox: i, oy: j, rot: 0, flip: false, permanen: false });
+                }
+            }
+        }
+    }
+    return { list, galat };
+}
+
+// ==========================================
+// 5. FISIKA: MASSA, INERSIA, DAN PENDORONG
+// ==========================================
+function hitungFisika() {
+    const sel = new Map();
+    for (const c of comps) for (const [i, j] of cellAbs(c)) sel.set(kunci(i, j), [i, j]);
+    const n = sel.size;
+
+    let sumX = 0, sumY = 0;
+    for (const [i, j] of sel.values()) { sumX += (i + 0.5) * C; sumY += (j + 0.5) * C; }
+    const cmx = sumX / n, cmy = sumY / n;
+
+    let I = 0;
+    for (const [i, j] of sel.values()) {
+        const dx = (i + 0.5) * C - cmx, dy = (j + 0.5) * C - cmy;
+        I += KG_SEL * (dx * dx + dy * dy);
+    }
+
+    const nInti = bentuk.inti.rot[0].cells.length;
+
+    const th = [];
+    for (const c of comps) {
+        if (c.id !== ID_UTAMA && c.id !== ID_SAMPING) continue;
+        const s = sh(c);
+        const cx = (c.ox + s.w / 2) * C, cy = (c.oy + s.h / 2) * C;
+
+        // Arah semburan di badan kapal. Utama: ke bawah. Samping: ke kanan saat rotasi 0.
+        let ex = c.id === ID_UTAMA ? 0 : 1;
+        let ey = c.id === ID_UTAMA ? 1 : 0;
+        for (let r = 0; r < c.rot; r++) { const t = ex; ex = -ey; ey = t; }
+        if (c.flip) ex = -ex;
+
+        const half = Math.abs(ex) * s.w * C / 2 + Math.abs(ey) * s.h * C / 2;
+        const lx = cx - cmx, ly = cy - cmy;
+        th.push({
+            tipe: c.id === ID_UTAMA ? 'utama' : 'samping',
+            lx, ly,
+            ex, ey,
+            dx: -ex, dy: -ey,                     // arah dorong = berlawanan semburan
+            ax: lx + ex * half, ay: ly + ey * half, // titik nozzle
+            fmax: c.id === ID_UTAMA ? GAYA_UTAMA : GAYA_SAMPING,
+            t: 0, wdx: 0, wdy: 0, wrx: 0, wry: 0, tq: 0
+        });
+    }
+
+    // Pendorong lawan arah: semburan menghadap ke depan (ke atas di badan kapal)
+    const remMax = th.filter(t => t.tipe === 'samping' && t.ey < -0.7)
+                     .reduce((s, t) => s + t.fmax, 0);
+
+    fisika = { m: n * KG_SEL, I, cmx, cmy, nInti, th, remMax, n };
+}
+
+// Autopilot: menghitung gaya dan torsi yang diinginkan agar kapal mengikuti pita
+function autopilot(m, I) {
+    let vdx = 0, vdy = 0, e = 0;
+    if (kapal.target) {
+        let tp, sisa;
+        const proj = updateSeg();
+        if (proj) { sisa = sisaRute(proj); tp = titikDepan(proj, LOOK); }
+        else { tp = { x: kapal.target.x, y: kapal.target.y }; sisa = dist(kapal, tp); }
+
+        if (sisa > 3) {
+            const dx = tp.x - kapal.x, dy = tp.y - kapal.y;
+            const L = Math.hypot(dx, dy) || 1;
+            // kecepatan maksimal yang masih bisa direm dengan pendorong lawan arah
+            const aRem = Math.max(0.05, fisika.remMax / m);
+            const v = Math.min(V_JELAJAH, Math.sqrt(2 * aRem * sisa));
+            vdx = dx / L * v; vdy = dy / L * v;
+            e = sudutSelisih(arahKe(dx, dy), kapal.th);
+        } else {
+            kapal.target = null;
+            kapal.rute = [];
+            tampilPesan('Sampai di tujuan');
+        }
+    }
+    const Fx = m * KV * (vdx - kapal.vx) + HAMBAT * m * kapal.vx;
+    const Fy = m * KV * (vdy - kapal.vy) + HAMBAT * m * kapal.vy;
+    const tau = I * (KH * e - KD * kapal.w);
+    return { Fx, Fy, tau };
+}
+
+// Membagi gaya dan torsi yang diinginkan ke pendorong (heuristik sederhana)
+function alokasi(Fx, Fy, tau) {
+    const th = fisika.th;
+    for (const t of th) t.t = 0;
+
+    const Fd = Math.hypot(Fx, Fy);
+    if (Fd > 0) {
+        const ux = Fx / Fd, uy = Fy / Fd;
+        let S = 0;
+        const w = th.map(t => {
+            const d = Math.max(0, t.wdx * ux + t.wdy * uy);
+            S += d * t.fmax;
+            return d;
+        });
+        const sc = S > 0 ? Math.min(1, Fd / S) : 0;
+        th.forEach((t, i) => { t.t = clamp(sc * w[i], 0, 1); });
+    }
+
+    // Koreksi torsi dengan pendorong yang punya lengan
+    let tLin = 0;
+    for (const t of th) tLin += t.t * t.fmax * t.tq;
+    let res = tau - tLin;
+    if (Math.abs(res) > 1) {
+        const kandidat = th
+            .filter(t => Math.abs(t.tq) > 1e-6 && Math.sign(t.tq) === Math.sign(res))
+            .sort((a, b) => Math.abs(b.tq) - Math.abs(a.tq));
+        for (const t of kandidat) {
+            if (Math.abs(res) <= 1) break;
+            const tambahan = clamp(res / (t.fmax * t.tq), 0, 1 - t.t);
+            if (tambahan <= 0) continue;
+            t.t += tambahan;
+            res -= tambahan * t.fmax * t.tq;
+        }
+    }
+}
+
+// ==========================================
+// 6. LANGKAH FISIKA
+// ==========================================
+function langkah(dt) {
+    const f = fisika;
+    const m = f.m, I = f.I;
+    const cs = Math.cos(kapal.th), sn = Math.sin(kapal.th);
+
+    for (const t of f.th) {
+        t.wdx = t.dx * cs - t.dy * sn;  t.wdy = t.dx * sn + t.dy * cs;
+        t.wrx = t.lx * cs - t.ly * sn;  t.wry = t.lx * sn + t.ly * cs;
+        t.tq = t.wrx * t.wdy - t.wry * t.wdx;
+    }
+
+    const d = autopilot(m, I);
+    alokasi(d.Fx, d.Fy, d.tau);
+
+    // Batas daya dari inti reaktor
+    const pDem = f.th.reduce((s, t) => s + t.t * t.fmax, 0) * V_E / 2;
+    const pAv = f.nInti * DAYA_SEL;
+    const sP = pDem > pAv ? pAv / pDem : 1;
+
+    let Fx = 0, Fy = 0, tau = 0;
+    for (const t of f.th) {
+        t.t *= sP;
+        const g = t.t * t.fmax;
+        const gx = g * t.wdx, gy = g * t.wdy;
+        Fx += gx; Fy += gy;
+        tau += t.wrx * gy - t.wry * gx;
+    }
+
+    // Hambatan linear
+    Fx -= HAMBAT * m * kapal.vx;
+    Fy -= HAMBAT * m * kapal.vy;
+
+    kapal.vx += Fx / m * dt;
+    kapal.vy += Fy / m * dt;
+    kapal.x += kapal.vx * dt;
+    kapal.y += kapal.vy * dt;
+
+    // Rotasi
+    const alpha = tau * ROT_FAKTOR / I - HAMBAT_PUTAR * kapal.w;
+    kapal.w += alpha * dt;
+    kapal.th += kapal.w * dt;
+
+    kapal.Fx = Fx; kapal.Fy = Fy;
+    kapal.pDem = pDem; kapal.pAv = pAv;
+}
+
+// ==========================================
+// 7. PITA (JALUR) DAN PENYEDERHANAAN
+// ==========================================
+function jarakKeSegmen(p, a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const L2 = dx * dx + dy * dy;
+    let t = L2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2 : 0;
+    t = clamp(t, 0, 1);
+    return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+}
+
+function sederhanakan(pts) {
+    if (pts.length <= 2) return pts.map(p => ({ x: p.x, y: p.y }));
+    const out = [{ x: pts[0].x, y: pts[0].y }];
+    let anchor = 0;
+    for (let k = 2; k < pts.length; k++) {
+        let ok = true;
+        for (let m = anchor + 1; m < k; m++) {
+            if (jarakKeSegmen(pts[m], pts[anchor], pts[k]) > TOL_SIMPLIF) { ok = false; break; }
+        }
+        if (!ok) { anchor = k - 1; out.push({ x: pts[anchor].x, y: pts[anchor].y }); }
+    }
+    const last = pts[pts.length - 1];
+    out.push({ x: last.x, y: last.y });
+    return out;
+}
+
+function proyeksiDariSeg(fromSeg) {
+    const r = kapal.rute;
+    if (r.length < 2) return null;
+    let best = null;
+    const hi = Math.min(r.length - 2, fromSeg + SEG_WINDOW);
+    for (let i = fromSeg; i <= hi; i++) {
+        const a = r[i], b = r[i + 1];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const L2 = dx * dx + dy * dy;
+        let t = L2 > 0 ? ((kapal.x - a.x) * dx + (kapal.y - a.y) * dy) / L2 : 0;
+        t = clamp(t, 0, 1);
+        const px = a.x + dx * t, py = a.y + dy * t;
+        const d = Math.hypot(kapal.x - px, kapal.y - py);
+        if (!best || d < best.d) best = { seg: i, x: px, y: py, d };
+    }
+    return best;
+}
+
+function updateSeg() {
+    const p = proyeksiDariSeg(kapal.seg);
+    if (p) kapal.seg = p.seg;
+    return p;
+}
+
+function sisaRute(p) {
+    const r = kapal.rute;
+    let s = dist(p, r[p.seg + 1]);
+    for (let i = p.seg + 1; i < r.length - 1; i++) s += dist(r[i], r[i + 1]);
+    return s;
+}
+
+function titikDepan(p, jarak) {
+    const r = kapal.rute;
+    let prev = { x: p.x, y: p.y }, acc = 0;
+    for (let i = p.seg + 1; i < r.length; i++) {
+        const seg = dist(prev, r[i]);
+        if (seg > 0 && acc + seg >= jarak) {
+            const t = (jarak - acc) / seg;
+            return { x: prev.x + (r[i].x - prev.x) * t, y: prev.y + (r[i].y - prev.y) * t };
+        }
+        acc += seg;
+        prev = r[i];
+    }
+    return r[r.length - 1];
+}
+
+function sisaRuteDepan() {
+    const r = kapal.rute;
+    if (r.length < 2) return [];
+    const p = proyeksiDariSeg(kapal.seg);
+    if (!p) return [];
+    return [{ x: p.x, y: p.y }, ...r.slice(p.seg + 1)];
+}
+
+function kunciJalur() {
+    const list = sederhanakan(draftPts);
+    if (list.length < 2) return;
+    const akhir = list[list.length - 1];
+    kapal.rute = list;
+    kapal.seg = 0;
+    kapal.target = { x: akhir.x, y: akhir.y };
+    tampilPesan('Pita dipasang');
+}
+
+// ==========================================
+// 8. GAMBAR
+// ==========================================
+function gambarGrid() {
+    const step = 160;
+    const x0 = Math.floor(dariSX(0) / step) * step, x1 = dariSX(W);
+    const y0 = Math.floor(dariSY(0) / step) * step, y1 = dariSY(H);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(120,130,160,0.10)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = x0; x <= x1; x += step) { ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), H); }
+    for (let y = y0; y <= y1; y += step) { ctx.moveTo(0, sy(y)); ctx.lineTo(W, sy(y)); }
+    ctx.stroke();
+    ctx.restore();
+}
+
+function gambarPita() {
+    if (!fisika) return;
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    if (ptr && draftPts.length > 1) {
+        ctx.strokeStyle = 'rgba(147,197,253,0.9)';
+        ctx.beginPath();
+        draftPts.forEach((p, i) => { const X = sx(p.x), Y = sy(p.y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+        ctx.stroke();
+    } else if (kapal.target && kapal.rute.length > 1) {
+        const r = sisaRuteDepan();
+        ctx.strokeStyle = 'rgba(253,224,71,0.9)';
+        ctx.beginPath();
+        r.forEach((p, i) => { const X = sx(p.x), Y = sy(p.y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function gambarKapal() {
+    const f = fisika;
+    ctx.save();
+    ctx.translate(sx(kapal.x), sy(kapal.y));
+    ctx.scale(kamera.s, kamera.s);
+    ctx.rotate(kapal.th);
+    ctx.imageSmoothingEnabled = false;
+
+    for (const c of comps) {
+        const s = sh(c);
+        ctx.drawImage(s.canvas, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C);
+    }
+
+    // Api: arah mengikuti semburan, panjang mengikuti daya pendorong
+    if (gbr.efek) {
+        for (const t of f.th) {
+            if (t.t < 0.02) continue;
+            const fw = t.tipe === 'utama' ? 28 : 14;
+            const fh = fw * gbr.efek.naturalHeight / gbr.efek.naturalWidth * (0.5 + 0.8 * t.t);
+            ctx.save();
+            ctx.translate(t.ax, t.ay);
+            ctx.rotate(Math.atan2(-t.ex, t.ey));
+            ctx.globalAlpha = 0.5 + 0.5 * t.t;
+            ctx.drawImage(gbr.efek, -fw / 2, 0, fw, fh);
+            ctx.restore();
+        }
+    }
+    ctx.restore();
+}
+
+function gambarHUD() {
+    const baris = [];
+    if (!fisika) {
+        baris.push('Belum ada kapal. Tekan Pilih Kapal.');
+    } else {
+        const v = Math.hypot(kapal.vx, kapal.vy);
+        const aktif = fisika.th.filter(t => t.t > 0.05).length;
+        baris.push('Kapal: ' + kapal.namaDesain);
+        baris.push('Massa: ' + fisika.m.toLocaleString('id-ID') + ' ton');
+        baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
+        baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
+        baris.push('Daya: ' + (kapal.pDem / 1e9).toFixed(2) + ' / ' + (kapal.pAv / 1e9).toFixed(1) + ' GW');
+        baris.push('Pendorong aktif: ' + aktif + ' / ' + fisika.th.length);
+        baris.push('Status: ' + (kapal.target ? 'menuju tujuan' : 'diam'));
+        baris.push('Heading: ' + ((kapal.th * 180 / Math.PI + 360) % 360).toFixed(0) + '°');
+    }
+    if (pesan && performance.now() < pesanSampai) baris.push(pesan);
+
+    ctx.save();
+    ctx.font = '13px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    let lebar = 0;
+    for (const t of baris) lebar = Math.max(lebar, ctx.measureText(t).width);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(6, 6, lebar + 12, baris.length * 17 + 8);
+    ctx.fillStyle = '#fde68a';
+    baris.forEach((t, k) => ctx.fillText(t, 12, 10 + k * 17));
+    ctx.restore();
+}
+
+function gambar() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#07080d';
+    ctx.fillRect(0, 0, W, H);
+    gambarGrid();
+    gambarPita();
+    if (fisika) gambarKapal();
+    gambarHUD();
+}
+
+// ==========================================
+// 9. DAFTAR DAN MODAL
+// ==========================================
+function bacaDaftar() {
+    if (location.protocol === 'file:') return Promise.resolve({ kind: 'file' });
+    return fetch(FILE_DAFTAR, { cache: 'no-store' })
+        .then(r => {
+            if (r.status === 404) return { kind: 'tidak_ada' };
+            if (!r.ok) return { kind: 'http', status: r.status };
+            return r.text().then(t => {
+                let o;
+                try { o = JSON.parse(t); } catch (e) { return { kind: 'json' }; }
+                if (!o || !Array.isArray(o.desain)) return { kind: 'format' };
+                return { kind: 'ok', desain: o.desain };
+            });
+        })
+        .catch(() => ({ kind: 'offline' }));
+}
+
+function pesanDaftar(h) {
+    switch (h.kind) {
+        case 'file': return 'Game dibuka dari file di HP. Buka lewat link GitHub Pages.';
+        case 'offline': return 'Daftar tidak bisa dibaca. Cek koneksi.';
+        case 'tidak_ada': return FILE_DAFTAR + ' belum ada di repo.';
+        case 'json': return FILE_DAFTAR + ' rusak: bukan JSON yang valid.';
+        case 'format': return 'Format daftar tidak sesuai: harus ada kunci "desain".';
+        case 'http': return 'Gagal membaca daftar (HTTP ' + h.status + ').';
+        default: return '';
+    }
+}
+
+const modal = document.getElementById('modal');
+const modalIsi = document.getElementById('modal-isi');
+function bukaModal(isi) {
+    modalIsi.innerHTML = '';
+    modalIsi.appendChild(isi);
+    modal.classList.remove('sembunyi');
+}
+function tutupModal() { modal.classList.add('sembunyi'); }
+function tombol(label, fn) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', fn);
+    return b;
+}
+function paragraf(t) {
+    const p = document.createElement('p');
+    p.textContent = t;
+    p.style.margin = '0';
+    return p;
+}
+modal.addEventListener('click', e => { if (e.target === modal) tutupModal(); });
+
+function bukaPilihKapal() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(paragraf('Memuat daftar...'));
+    bukaModal(k);
+    bacaDaftar().then(h => {
+        k.innerHTML = '';
+        if (h.kind !== 'ok') {
+            k.appendChild(paragraf(pesanDaftar(h)));
+        } else {
+            const daftar = h.desain.filter(d => d && d.versi === 2 && d.tema === 'kruiser');
+            if (daftar.length === 0) k.appendChild(paragraf('Belum ada desain kruiser di ' + FILE_DAFTAR + '.'));
+            for (const d of daftar) {
+                k.appendChild(tombol(d.nama || '(tanpa nama)', () => { tutupModal(); muatDesain(d); }));
+            }
+        }
+        k.appendChild(tombol('Tutup', tutupModal));
+    });
+}
+
+function muatDesain(d) {
+    const hasil = bentukDariDesain(d);
+    if (hasil.list.length === 0) { tampilPesan('Desain kosong atau tidak valid'); return; }
+    comps = hasil.list;
+    hitungFisika();
+    kapal.x = fisika.cmx;
+    kapal.y = fisika.cmy;
+    kapal.vx = 0; kapal.vy = 0; kapal.th = 0; kapal.w = 0;
+    kapal.rute = []; kapal.seg = 0; kapal.target = null;
+    kapal.namaDesain = d.nama || '';
+    kapal.Fx = 0; kapal.Fy = 0;
+    kapal.pDem = 0; kapal.pAv = fisika.nInti * DAYA_SEL;
+    tampilPesan('Dimuat ' + comps.length + ' bagian' + (hasil.galat ? ', ' + hasil.galat + ' dilewati' : ''));
+}
+
+// ==========================================
+// 10. INPUT
+// ==========================================
+canvas.addEventListener('pointerdown', e => {
+    if (!fisika) return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    const p = posisi(e);
+    ptr = { id: e.pointerId, sx: p.x, sy: p.y, moved: false };
+    draftPts = [{ x: kapal.x, y: kapal.y }];
+});
+
+canvas.addEventListener('pointermove', e => {
+    if (!ptr || ptr.id !== e.pointerId) return;
+    e.preventDefault();
+    const p = posisi(e);
+    if (Math.hypot(p.x - ptr.sx, p.y - ptr.sy) > 6) ptr.moved = true;
+    const w = { x: dariSX(p.x), y: dariSY(p.y) };
+    const last = draftPts[draftPts.length - 1];
+    if (Math.hypot(w.x - last.x, w.y - last.y) >= JALUR_STEP / kamera.s) draftPts.push(w);
+});
+
+function selesaiPita(e) {
+    if (!ptr || ptr.id !== e.pointerId) return;
+    if (ptr.moved && draftPts.length >= 2) kunciJalur();
+    draftPts = [];
+    ptr = null;
+}
+canvas.addEventListener('pointerup', selesaiPita);
+canvas.addEventListener('pointercancel', () => { draftPts = []; ptr = null; });
+
+canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    kamera.s = clamp(kamera.s * (e.deltaY < 0 ? ZOOM_LANGKAH : 1 / ZOOM_LANGKAH), ZOOM_MIN, ZOOM_MAKS);
+}, { passive: false });
+
+document.getElementById('btn-pilih').addEventListener('click', bukaPilihKapal);
+document.getElementById('btn-berhenti').addEventListener('click', () => {
+    kapal.target = null;
+    kapal.rute = [];
+    tampilPesan('Berhenti');
+});
+document.getElementById('btn-zin').addEventListener('click', () => {
+    kamera.s = clamp(kamera.s * ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
+});
+document.getElementById('btn-zout').addEventListener('click', () => {
+    kamera.s = clamp(kamera.s / ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
+});
+
+// ==========================================
+// 11. LOOP DAN MULAI
+// ==========================================
+let terakhir = performance.now();
+function loop(now) {
+    const dt = Math.min(0.05, (now - terakhir) / 1000);
+    terakhir = now;
+    if (fisika) for (let i = 0; i < SUB; i++) langkah(dt / SUB);
+    kamera.x = kapal.x;
+    kamera.y = kapal.y;
+    gambar();
+    requestAnimationFrame(loop);
+}
+
+ukuranUlang();
+window.addEventListener('resize', ukuranUlang);
+
+muatAset().then(() => {
+    for (const k of Object.keys(ASET)) {
+        if (k === 'efek') continue;
+        bentuk[k] = bacaBentuk(gbr[k]);
+    }
+    tampilPesan('Tekan Pilih Kapal');
+    requestAnimationFrame(loop);
+}).catch(err => {
+    tampilPesan('Gagal memuat aset: ' + err.message);
+    requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>
