@@ -3,212 +3,225 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Tes Gerak Kapal</title>
+<title>Build Stasiun & Kapal</title>
 <style>
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
 canvas#kanvas{position:fixed;inset:0;display:block;touch-action:none}
-button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;border-radius:4px;min-height:44px;cursor:pointer}
-#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:8px;background:rgba(0,0,0,0.7);z-index:2}
+button{font:12px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:6px 8px;border-radius:4px;cursor:pointer;min-width:44px;min-height:40px}
+button.aktif{background:rgba(253,224,71,0.35)}
+button:disabled{opacity:0.35}
+button.atas{position:fixed;right:8px;z-index:2}
+#mode{top:8px}
+#menu{top:54px}
+#salin{position:fixed;left:8px;top:8px;z-index:2}
+#opsi{position:fixed;left:8px;bottom:84px;display:flex;flex-direction:column;gap:6px;z-index:2}
+#opsi button{font-size:12px;min-height:40px}
+#zoom{position:fixed;right:8px;bottom:84px;display:flex;flex-direction:column;gap:6px;z-index:2}
+#zoom button{font-size:16px;min-width:44px;min-height:44px}
+#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;justify-content:center;padding:8px;background:rgba(0,0,0,0.7);z-index:2}
+#bilah button{font-size:13px;min-height:44px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;z-index:5;padding:12px}
 #modal .kotak{background:#07080d;border:2px solid #fde68a;padding:12px;max-width:100%;max-height:85vh;overflow:auto;border-radius:6px;min-width:250px}
+#modal h3{margin:0 0 10px;font:16px monospace}
 .kolom{display:flex;flex-direction:column;gap:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid button{display:flex;flex-direction:column;align-items:center;gap:4px}
+textarea{width:100%;font:12px monospace;background:#000;color:#fde68a;border:2px solid #fde68a;padding:6px;border-radius:4px}
 .sembunyi{display:none !important}
 </style>
 </head>
 <body>
 <canvas id="kanvas"></canvas>
-<div id="bilah">
-    <button id="btn-pilih">Pilih Kapal</button>
-    <button id="btn-berhenti">Berhenti</button>
-    <button id="btn-pusat">Pusat</button>
-    <button id="btn-zin">+</button>
-    <button id="btn-zout">−</button>
+<button id="mode" class="atas">UJI</button>
+<button id="menu" class="atas">Menu</button>
+<button id="salin" class="sembunyi">Salin Desain</button>
+<div id="opsi">
+    <button id="btn-grid">Grid: On</button>
+    <button id="btn-cermin">Cermin: Off</button>
 </div>
-<div id="modal" class="sembunyi"><div class="kotak"><div id="modal-isi"></div></div></div>
+<div id="zoom"></div>
+<div id="bilah"></div>
+<div id="modal" class="sembunyi"><div class="kotak"><h3 id="modal-judul"></h3><div id="modal-isi"></div></div></div>
 
 <script>
 // ==========================================
 // 1. KONFIGURASI
 // ==========================================
-const C = 16;                          // 1 sel = 16 px = 16 m
-const AREA_DEF = 70;
-const KG_SEL = 1000;                   // 1 sel = 1000 kg (massa disimpan dalam kg)
-const HAMBAT = 0.01;                   // hambatan linear, per detik
-const HAMBAT_PUTAR = 0.01;             // hambatan putar, per detik
-const V_E = 3000;                      // kecepatan semburan, m/s
-const DAYA_SEL = 2e9;                  // daya per sel inti, W
-const GAYA_UTAMA = 1e6;                // N per pendorong utama
-const GAYA_SAMPING = 167000;           // N per pendorong samping
-const KV = 0.2;                        // gain kecepatan saat jalan
-const KV_REM = 1.0;                    // gain kecepatan saat mengerem (lebih kuat)
-const KV_AKHIR = 1.0;                  // gain kecepatan di dekat titik henti
-const KH = 0.5, KD = 1.5;              // gain arah dan laju putar
-const KPOS = 0.2;                      // kecepatan maks per px jarak ke titik henti (dekat titik)
-const ZONA_AKHIR = 40;                 // px: di bawah jarak ini kendali berbasis jarak ke bayangan
-const FAKTOR_REM = 0.8;                // pengaman untuk perlambatan teori
-const SKALA_REM_AWAL = 0.6;            // perlambatan awal = 60% teori, sebelum diukur
-const SKALA_REM_MIN = 0.2;             // perlambatan terukur tidak turun di bawah 20% teori
-const ALPHA_UKUR = 0.1;                // kehalusan pengukuran perlambatan (0..1)
-const MARGIN_REM = 1.1;                // jarak rem ditambah 10% sebagai margin
-const LEWAT_V = 1.0;                   // m/s: di bawah ini kapal boleh berputar menuju bayangan setelah lewat tujuan
-const TOL_RADIUS_PERSEN = 0.04;        // radius berhenti = 4% dari ukuran kotak kapal (AREA x C)
-const TOL_SUDUT = 5 * Math.PI / 180;   // selisih arah maks saat berhenti (5 derajat)
-const TOL_V = 0.2;                     // m/s: toleransi kecepatan saat dianggap diam
-const TOL_W = 0.01;                    // rad/s: laju putar maks saat dianggap diam
-const ROT_FAKTOR = 1;                  // pengali torsi, untuk mengatur putaran
-const LOOK = 300;                      // jarak pandang pita, px dunia
-const TOL_SIMPLIF = 16;
-const SEG_WINDOW = 8;
-const JALUR_STEP = 6;
-const SUB = 4;                         // substep fisika per frame
-const ZOOM_MIN = 0.05, ZOOM_MAKS = 3, ZOOM_LANGKAH = 1.25;
+const C = 16;                        // 1 sel = 16 x 16 px = 16 m
+const ZOOM_MIN = 0.04, ZOOM_MAKS = 4, ZOOM_LANGKAH = 1.25;
+const HOLO_MS = 2000;
+const RIWAYAT_MAKS = 60;
+const PESAN_MS = 2000;
+const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const MAKS_PENDORONG_SISI = 5;
+const PENDORONG = ['pendorong32x48', 'pendorong16x32'];
 const FILE_DAFTAR = 'daftar-kapal.json';
-const ID_UTAMA = 'pendorong32x48';
-const ID_SAMPING = 'samping16x16';
+const VERSI_DESAIN = 2;
+const VERSI_DAFTAR = 1;
+const MIN_KOSONG = 4;                // ruang kosong sepanjang ini atau lebih ditulis "kosong xN", selebihnya "."
 
-// Suara pendorong: crossfade terjadwal dengan Web Audio API
-const SFX_SRC = 'suara-pendorong.mp3';
-const SFX_VOLUME_DASAR = 0.4;
-const SFX_FADE_DETIK = 0.4;            // lama crossfade antara dua klip
-const SFX_JEDA_TULIS = 0.3;            // jadwal klip berikutnya sejauh ini ke depan (detik)
-const SFX_GAIN_WAKTU = 0.05;           // kehalusan perubahan volume (detik)
-const FAKTOR_JARAK = 2;
-const SFX_VOLUME_SAAT_BELOK = 0.85;
-const SFX_DAYA_MIN = 0.02;             // di bawah fraksi daya ini suara diam
-const SFX_UKURAN_PENUH = 0.6;          // ukuran kapal di layar (rasio terhadap sisi layar terpendek) saat volume penuh
-const SFX_UKURAN_SENYAP = 0.1;         // di bawah rasio ini volume nol
-
-// Api pendorong
-const GAP_EFEK = 0;                    // px: kotak api digabung hanya kalau saling bersentuh atau tumpang tindih
-const MIN_PIKSEL_EFEK = 30;            // blok lebih kecil dari ini diabaikan
-
-// Sentuhan
-const RADIUS_SENTUH_KAPAL = 80;        // px layar, sentuh di sini = kapal
-const UJUNG_SENTUH = 90;               // px layar, sentuh di ujung rute = sambung
-const GESER_MIN = 6;                   // px layar, lebih dari ini dianggap geser
-const HOLD_MS = 250;                   // ms ditahan di kapal sebelum mode rute aktif
-
-// Pita, bayangan, dan garis tepi
-const LEBAR_PITA = AREA_DEF * C;       // 70 sel x 16 px = 1120 px, sesuai kanvas kruiser
-const PITA_ALPHA = 0.22;
-const BAYANGAN_ALPHA = 0.35;
-const BAYANGAN_JARAK_DEKAT = 16;       // di bawah jarak ini bayangan tidak tampil
-const BAYANGAN_JARAK_JAUH = 160;       // di atas jarak ini bayangan tampil penuh
-const TEBAL_TEPI = 8;                  // px dunia, tebal garis tepi saat disorot
-
-// Rute: pelebaran tikungan
-const A_LATERAL = 2;                   // m/s², percepatan lateral maksimum saat belok
-const AMBANG_BELOK = 0.3;              // rad (sekitar 17°), di bawah ini tidak dilengkungkan
-const BUSUR_LANGKAH = 0.1;             // rad per titik busur
-const LEBAR_LANGKAH = 16;              // px dunia, tiap langkah pelebaran tikungan
-const LEBAR_LANGKAH_MAKS = 120;        // batas jumlah langkah pelebaran
-const FAKTOR_SUDUT = [
-    { maks: 0.30, f: 0.9 },
-    { maks: 0.79, f: 0.6 },
-    { maks: Infinity, f: 0.45 }
-];
-
-// Batas jalur: lunak = mulai koreksi, keras = tepi pita (dan batas kecepatan turun)
-const KOREKSI_TEPI = 0.5;              // bagian dari setengah pita untuk batas lunak
-
-// Data jenis kapal yang dipakai untuk belok. Kruiser: lurus 40 m/s, laju putar 0.05 rad/s
-const JENIS_AKTIF = { lurus: 40, omega: 0.05 };
-
-const ASET = {
-    kerangka: 'kerangkakruiser-384x528px.png',
-    inti: 'intikruiser-384x528px.png',
-    sel16x16: 'sel-16x16px.png',
-    sel16x48: 'sel-16x48px.png',
-    miringkiri16x48: 'selmiringkiri-16x48px.png',
-    miringkanan16x48: 'selmiringkanan-16x48px.png',
-    miringkiri32x96: 'selmiringkiri-32x96px.png',
-    miringkanan32x96: 'selmiringkanan-32x96px.png',
-    pendorong32x48: 'pendorong-32x48px.png',
-    pendorong16x32: 'pendorong-16x32px.png',
-    samping16x16: 'pendorongsamping-16x16px.png',
-    efek: 'efekpendorong512x1024px.png'
+// Setiap tema adalah paket data.
+//   area     : ukuran kanvas build dalam sel (area x area)
+//   hubung   : true = semua bagian harus terhubung ke struktur lewat sisi
+//   file     : nama gambar per bagian
+//   bentuk   : bagian yang bisa ditaruh pemain
+//   permanen : bagian yang langsung muncul di tengah dan tidak bisa dihapus
+//   aturan   : aturan tambahan per bentuk (mengembalikan alasan, atau null)
+const TEMA = {
+    stasiun: {
+        nama: 'Stasiun',
+        area: 500,
+        hubung: false,
+        file: {
+            inti: 'intistasiun-1024x1024px.png',
+            sudut: 'sudutstasiun-1024x1024px.png',
+            sisi: 'sisistasiun-1024x1024px.png'
+        },
+        bentuk: ['sudut', 'sisi'],
+        permanen: ['inti'],
+        aturan: {}
+    },
+    kruiser: {
+        nama: 'Kruiser',
+        area: 70,
+        hubung: true,
+        file: {
+            kerangka: 'kerangkakruiser-384x528px.png',
+            inti: 'intikruiser-384x528px.png',
+            sel16x16: 'sel-16x16px.png',
+            sel16x48: 'sel-16x48px.png',
+            miringkiri16x48: 'selmiringkiri-16x48px.png',
+            miringkanan16x48: 'selmiringkanan-16x48px.png',
+            miringkiri32x96: 'selmiringkiri-32x96px.png',
+            miringkanan32x96: 'selmiringkanan-32x96px.png',
+            pendorong32x48: 'pendorong-32x48px.png',
+            pendorong16x32: 'pendorong-16x32px.png',
+            samping16x16: 'pendorongsamping-16x16px.png'
+        },
+        bentuk: [
+            'sel16x16', 'sel16x48',
+            'miringkiri16x48', 'miringkanan16x48',
+            'miringkiri32x96', 'miringkanan32x96',
+            'pendorong32x48', 'pendorong16x32', 'samping16x16'
+        ],
+        permanen: ['kerangka', 'inti'],
+        aturan: {
+            pendorong32x48: aturanPendorong,
+            pendorong16x32: aturanPendorong,
+            miringkiri16x48: aturanSelMiring,
+            miringkanan16x48: aturanSelMiring,
+            miringkiri32x96: aturanSelMiring,
+            miringkanan32x96: aturanSelMiring
+        }
+    }
 };
+
+const NAMA = {
+    sudut: 'Sudut',
+    sisi: 'Sisi',
+    inti: 'Inti',
+    sel16x16: 'Sel 16x16px',
+    sel16x48: 'Sel 16x48px',
+    miringkiri16x48: 'Miring Kiri 16x48px',
+    miringkanan16x48: 'Miring Kanan 16x48px',
+    miringkiri32x96: 'Miring Kiri 32x96px',
+    miringkanan32x96: 'Miring Kanan 32x96px',
+    pendorong32x48: 'Pendorong 32x48px',
+    pendorong16x32: 'Pendorong 16x32px',
+    samping16x16: 'Samping 16x16px'
+};
+const WARNA_OK = 'rgba(74,222,128,0.45)';
+const WARNA_GAGAL = 'rgba(248,113,113,0.45)';
 
 // ==========================================
 // 2. STATUS
 // ==========================================
-const canvas = document.getElementById('kanvas');
-const ctx = canvas.getContext('2d');
-let W = 0, H = 0;
-const kamera = { x: 0, y: 0, s: 0.6 };
-let kameraBebas = false;    // false: kamera mengikuti kapal. true: digeser pengguna
-let kapalDisorot = false;   // garis tepi kapal dipertebal (diatur lewat tap)
-let garisTepi = null;       // { img, x, y }: garis tepi kapal, dibuat sekali saat kapal dimuat
-const gbr = {};
-const bentuk = {};          // nama -> { rot[4], flip[4], fw, fh, minI, minJ }
-let efekBox = null;         // { utama: {x,y,w,h,n}, samping: {x,y,w,h,n} }
-let efekInfo = '';          // ringkasan kotak api untuk HUD
-let AREA = AREA_DEF;
-let comps = [];             // { id, ox, oy, rot, flip, permanen }
-let fisika = null;          // { m (kg), I, cmx, cmy, nInti, th[], remMax, dorongMaju, totalFmax, n }
-const kapal = {
-    x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0,
-    rute: [], seg: 0, target: null,
-    namaDesain: '', Fx: 0, Fy: 0, pDem: 0, pAv: 0,
-    sim: 0,                 // simpangan dari garis rute, px dunia (positif = kiri rute)
-    belok: false,           // true saat sudut ke titik depan di atas AMBANG_BELOK
-    mengerem: false,        // true saat fase rem aktif
-    remPenuh: false,        // true saat rem penuh (kecepatan harus turun ke nol)
-    mode: 'diam',           // 'diam' | 'jalan' | 'akhir' | 'rem' | 'tahan' | 'lewat'
-    vPuncak: 0,             // laju puncak rencana untuk rute ini (m/s)
-    aRemTeori: 0,           // perlambatan teori dari gaya rem terpasang (m/s²)
-    aRemUkur: 0,            // perlambatan yang diukur dari kapal sebenarnya (m/s²), diperbarui saat rem
-    aRemPakai: 0,           // perlambatan yang dipakai untuk rencana, dibatasi antara SKALA_REM_MIN dan teori
-    jarakRem: 0,            // jarak rem rencana dari tujuan (px)
-    titikMulaiRem: null,    // titik di pita tempat rem mulai, dihitung saat tujuan dipasang
-    volSfx: 0               // volume suara yang sedang diminta, 0..1 (untuk HUD)
-};
-// Satu jari aktif. aksi: 'pan' | 'tunggu' (di kapal, belum ditahan) | 'rute' | 'sambung'
-let ptr = null;
-let draftPts = [];
-let pesan = '', pesanSampai = 0;
+const kanvas = document.getElementById('kanvas');
+const ctx = kanvas.getContext('2d');
+const bilah = document.getElementById('bilah');
+const tombolMode = document.getElementById('mode');
+const tombolMenu = document.getElementById('menu');
+const tombolSalin = document.getElementById('salin');
+const opsi = document.getElementById('opsi');
+const btnGrid = document.getElementById('btn-grid');
+const btnCermin = document.getElementById('btn-cermin');
+const modal = document.getElementById('modal');
+const modalJudul = document.getElementById('modal-judul');
+const modalIsi = document.getElementById('modal-isi');
 
-// Suara: Web Audio API. Dua klip saling menimpa dengan gain terjadwal, tanpa elemen <audio>.
-let actx = null;            // AudioContext, dibuat saat sentuhan pertama
-let gVol = null;            // gain utama suara, diatur dari daya pendorong dan jarak
-let sfxData = null;         // berkas mp3 mentah (ArrayBuffer), dimuat saat halaman dibuka
-let sfxBuf = null;          // hasil decode (AudioBuffer)
-let sfxDekodeMulai = false; // agar decode hanya dipanggil sekali
-let sfxJadwal = 0;          // waktu audio (detik) untuk mulai klip berikutnya
-let sudahSentuh = false;    // suara hanya boleh mulai setelah ada sentuhan pertama
+let temaId = 'stasiun';
+let T = TEMA.stasiun;
+let AREA, PX_AREA, PUSAT;
+function setArea() { AREA = T.area; PX_AREA = AREA * C; PUSAT = AREA / 2; }
+setArea();
+
+const kamera = { x: 0, y: 0, skala: 0.1 };   // skala = px layar per px dunia
+let bentuk = {};            // nama -> { rot: [4], flip: [4], fw, fh, minI, minJ } atau { galat }
+let comps = [];             // { id, ox, oy, rot, flip, gid, permanen? }
+let occ = new Map();        // "i,j" -> indeks di comps
+let riwayat = [];
+let mode = 'bangun';        // 'bangun' | 'uji'
+let alat = null;            // null | nama bentuk | 'hapus'
+let rotSiap = 0;            // 0..3 = 0, 90, 180, 270 derajat
+let holoAlat = null, holoSampai = 0, holoPos = null;
+let ptrs = new Map();
+let aksi = null;            // 'tempat' | 'hapus' | 'pan' | 'pinch'
+let kursor = null;
+let terakhirSel = null;
+let sudahSnap = false;
+let pinch = null;
+let siapAset = false;
+let galatAset = '';
+let galatRun = '';
+let pesanSementara = null;  // { teks, sampai, warna }
+let W = 0, H = 0;
+let muatTok = 0;
+let tombolDom = {};
+let daftarDesain = [];
+let daftarGalat = '';
+let gridOn = true;
+let cerminOn = false;
+let gidTerakhir = 0;
 
 const kunci = (i, j) => i + ',' + j;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function sudutSelisih(a, b) {
-    let d = a - b;
-    while (d > Math.PI) d -= 2 * Math.PI;
-    while (d < -Math.PI) d += 2 * Math.PI;
-    return d;
-}
-// Arah hadap kapal: (sin th, -cos th), sama dengan canvas rotate(th)
-function arahKe(dx, dy) { return Math.atan2(dx, -dy); }
-function tampilPesan(t) { pesan = t; pesanSampai = performance.now() + 2500; }
+const dalam = (i, j) => i >= 0 && j >= 0 && i < AREA && j < AREA;
+function gidBaru() { return ++gidTerakhir; }
 
-// Radius berhenti: persentase dari ukuran kotak kapal, jadi ikut jenis kapal (AREA)
-function tolRadius() {
-    return AREA * C * TOL_RADIUS_PERSEN;
-}
-
+// ==========================================
+// 3. KOORDINAT
+// ==========================================
 function ukuranUlang() {
-    W = canvas.width = window.innerWidth;
-    H = canvas.height = window.innerHeight;
+    W = kanvas.width = window.innerWidth;
+    H = kanvas.height = window.innerHeight;
 }
-const sx = x => (x - kamera.x) * kamera.s + W / 2;
-const sy = y => (y - kamera.y) * kamera.s + H / 2;
-const dariSX = v => (v - W / 2) / kamera.s + kamera.x;
-const dariSY = v => (v - H / 2) / kamera.s + kamera.y;
+const toSX = x => (x - kamera.x) * kamera.skala + W / 2;
+const toSY = y => (y - kamera.y) * kamera.skala + H / 2;
+const dariSX = sx => (sx - W / 2) / kamera.skala + kamera.x;
+const dariSY = sy => (sy - H / 2) / kamera.skala + kamera.y;
+function selDari(sx, sy) {
+    return { i: Math.floor(dariSX(sx) / C), j: Math.floor(dariSY(sy) / C) };
+}
+function posisi(e) {
+    const r = kanvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+// Kotak layar dengan tepi dibulatkan ke piksel, supaya bentuk yang bersebelahan pas
+function kotakLayar(ox, oy, w, h) {
+    const x0 = Math.round(toSX(ox * C));
+    const y0 = Math.round(toSY(oy * C));
+    const x1 = Math.round(toSX((ox + w) * C));
+    const y1 = Math.round(toSY((oy + h) * C));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
 
 // ==========================================
-// 3. BENTUK DARI GAMBAR (sama dengan build)
+// 4. BACA BENTUK DARI GAMBAR
 // ==========================================
-function bacaBentuk(img) {
+// Sel terisi jika ada piksel tampak di dalam kotak 16 x 16 px.
+// Sisi datar dibaca dari gambar: sisi yang garis tepinya terisi hampir penuh.
+function siapkanBentuk(img) {
     const SW = img.naturalWidth, SH = img.naturalHeight;
     const full = document.createElement('canvas');
     full.width = SW; full.height = SH;
@@ -219,9 +232,14 @@ function bacaBentuk(img) {
 
     const kotak = new Set();
     let minI = Infinity, minJ = Infinity, maksI = -1, maksJ = -1;
+    let pminX = Infinity, pminY = Infinity, pmaxX = -1, pmaxY = -1;
     for (let j = 0; j < SH; j++) {
         for (let i = 0; i < SW; i++) {
             if (d[(j * SW + i) * 4 + 3] > 0) {
+                if (i < pminX) pminX = i;
+                if (j < pminY) pminY = j;
+                if (i > pmaxX) pmaxX = i;
+                if (j > pmaxY) pmaxY = j;
                 const ci = i >> 4, cj = j >> 4;
                 kotak.add(ci + ',' + cj);
                 if (ci < minI) minI = ci;
@@ -231,7 +249,7 @@ function bacaBentuk(img) {
             }
         }
     }
-    if (kotak.size === 0) throw new Error('gambar kosong');
+    if (kotak.size === 0) throw new Error('kosong');
 
     const w = maksI - minI + 1, h = maksJ - minJ + 1;
     const crop = document.createElement('canvas');
@@ -240,31 +258,66 @@ function bacaBentuk(img) {
     gc.imageSmoothingEnabled = false;
     gc.drawImage(full, -minI * C, -minJ * C);
 
-    const cells = [...kotak].map(k => {
+    const cells = [];
+    for (const k of kotak) {
         const [i, j] = k.split(',').map(Number);
-        return [i - minI, j - minJ];
-    });
+        cells.push([i - minI, j - minJ]);
+    }
+
+    const flat = sisiDatarPiksel(d, SW, pminX, pminY, pmaxX, pmaxY);
 
     const rot = [];
-    let cur = { w, h, cells, canvas: crop };
-    for (let r = 0; r < 4; r++) { rot.push(cur); cur = putarCanvas(cur); }
-    const flip = rot.map(flipCanvas);
-    return { rot, flip, fw: Math.ceil(SW / C), fh: Math.ceil(SH / C), minI, minJ };
+    let cur = { w, h, cells, canvas: crop, flat };
+    for (let r = 0; r < 4; r++) {
+        rot.push(cur);
+        cur = putarBentuk(cur);
+    }
+    const flip = rot.map(flipBentuk);
+    return {
+        rot, flip,
+        fw: Math.ceil(SW / C), fh: Math.ceil(SH / C),   // ukuran bingkai asli dalam sel
+        minI, minJ                                       // posisi bagian di dalam bingkai
+    };
 }
 
-// Putar 90 derajat searah jarum jam
-function putarCanvas(s) {
+// Sisi datar = tepi bbox yang hampir seluruhnya terisi piksel (minimal 90%)
+function sisiDatarPiksel(d, SW, x0, y0, x1, y1) {
+    const ada = (x, y) => d[(y * SW + x) * 4 + 3] > 0;
+    const flat = [];
+    let n = 0, t = 0;
+    for (let y = y0; y <= y1; y++) { t++; if (ada(x1, y)) n++; }
+    if (n >= 0.9 * t) flat.push([1, 0]);            // sisi kanan
+    n = 0; t = 0;
+    for (let y = y0; y <= y1; y++) { t++; if (ada(x0, y)) n++; }
+    if (n >= 0.9 * t) flat.push([-1, 0]);           // sisi kiri
+    n = 0; t = 0;
+    for (let x = x0; x <= x1; x++) { t++; if (ada(x, y1)) n++; }
+    if (n >= 0.9 * t) flat.push([0, 1]);            // sisi bawah
+    n = 0; t = 0;
+    for (let x = x0; x <= x1; x++) { t++; if (ada(x, y0)) n++; }
+    if (n >= 0.9 * t) flat.push([0, -1]);           // sisi atas
+    return flat;
+}
+
+// Putar 90 derajat searah jarum jam: sel (i, j) -> (h-1-j, i), arah (dx, dy) -> (-dy, dx)
+function putarBentuk(s) {
     const c = document.createElement('canvas');
     c.width = s.h * C; c.height = s.w * C;
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
     g.setTransform(0, 1, -1, 0, s.h * C, 0);
     g.drawImage(s.canvas, 0, 0);
-    return { w: s.h, h: s.w, cells: s.cells.map(([i, j]) => [s.h - 1 - j, i]), canvas: c };
+    return {
+        w: s.h,
+        h: s.w,
+        cells: s.cells.map(([i, j]) => [s.h - 1 - j, i]),
+        canvas: c,
+        flat: s.flat.map(([dx, dy]) => [-dy, dx])
+    };
 }
 
-// Cermin horizontal
-function flipCanvas(s) {
+// Cermin horizontal: sel (x, y) -> (w-1-x, y), arah (dx, dy) -> (-dx, dy)
+function flipBentuk(s) {
     const c = document.createElement('canvas');
     c.width = s.w * C; c.height = s.h * C;
     const g = c.getContext('2d');
@@ -272,108 +325,483 @@ function flipCanvas(s) {
     g.translate(c.width, 0);
     g.scale(-1, 1);
     g.drawImage(s.canvas, 0, 0);
-    return { w: s.w, h: s.h, cells: s.cells.map(([x, y]) => [s.w - 1 - x, y]), canvas: c };
+    return {
+        w: s.w,
+        h: s.h,
+        cells: s.cells.map(([x, y]) => [s.w - 1 - x, y]),
+        canvas: c,
+        flat: s.flat.map(([dx, dy]) => [-dx, dy])
+    };
 }
 
-// Blok piksel aktif dari aset api. Setiap blok = kelompok piksel yang saling bersentuh.
-// Kotak yang tumpang tindih digabung (GAP_EFEK = 0), lalu diurutkan dari yang terbesar.
-function kotakAktif(img) {
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth; c.height = img.naturalHeight;
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0);
-    const LW = c.width, LH = c.height;
-    const d = g.getImageData(0, 0, LW, LH).data;
-
-    const vis = new Uint8Array(LW * LH);
-    const tumpuk = new Int32Array(LW * LH);
-    let kom = [];
-
-    for (let p = 0; p < LW * LH; p++) {
-        if (vis[p] || d[p * 4 + 3] === 0) continue;
-        let sp = 0;
-        tumpuk[sp++] = p; vis[p] = 1;
-        let x0 = LW, y0 = LH, x1 = -1, y1 = -1, n = 0;
-        while (sp > 0) {
-            const q = tumpuk[--sp];
-            const x = q % LW, y = (q - x) / LW;
-            n++;
-            if (x < x0) x0 = x; if (x > x1) x1 = x;
-            if (y < y0) y0 = y; if (y > y1) y1 = y;
-            if (x > 0)      { const r = q - 1;  if (!vis[r] && d[r * 4 + 3] > 0) { vis[r] = 1; tumpuk[sp++] = r; } }
-            if (x < LW - 1) { const r = q + 1;  if (!vis[r] && d[r * 4 + 3] > 0) { vis[r] = 1; tumpuk[sp++] = r; } }
-            if (y > 0)      { const r = q - LW; if (!vis[r] && d[r * 4 + 3] > 0) { vis[r] = 1; tumpuk[sp++] = r; } }
-            if (y < LH - 1) { const r = q + LW; if (!vis[r] && d[r * 4 + 3] > 0) { vis[r] = 1; tumpuk[sp++] = r; } }
-        }
-        if (n >= MIN_PIKSEL_EFEK) kom.push({ x0, y0, x1, y1, n });
-    }
-
-    kom.sort((a, b) => b.n - a.n);
-    if (kom.length > 200) kom = kom.slice(0, 200);
-
-    // Gabungkan kotak yang tumpang tindih (jarak GAP_EFEK) sampai tidak ada lagi
-    let berubah = true;
-    while (berubah) {
-        berubah = false;
-        outer: for (let a = 0; a < kom.length; a++) {
-            for (let b = a + 1; b < kom.length; b++) {
-                const A = kom[a], B = kom[b];
-                if (A.x0 - GAP_EFEK <= B.x1 && B.x0 - GAP_EFEK <= A.x1 &&
-                    A.y0 - GAP_EFEK <= B.y1 && B.y0 - GAP_EFEK <= A.y1) {
-                    kom[a] = {
-                        x0: Math.min(A.x0, B.x0), y0: Math.min(A.y0, B.y0),
-                        x1: Math.max(A.x1, B.x1), y1: Math.max(A.y1, B.y1),
-                        n: A.n + B.n
-                    };
-                    kom.splice(b, 1);
-                    berubah = true;
-                    break outer;
-                }
+function muatBentuk(target, nama, file) {
+    return new Promise(res => {
+        const img = new Image();
+        img.onload = () => {
+            try {
+                target[nama] = siapkanBentuk(img);
+            } catch (err) {
+                target[nama] = { galat: nama + ': gagal dibaca. Buka lewat hosting yang sama dengan gambar' };
             }
-        }
-    }
-
-    kom.sort((a, b) => b.n - a.n);
-    return kom.map(k => ({ x: k.x0, y: k.y0, w: k.x1 - k.x0 + 1, h: k.y1 - k.y0 + 1, n: k.n }));
+            res();
+        };
+        img.onerror = () => { target[nama] = { galat: 'File tidak ditemukan: ' + file }; res(); };
+        img.src = file;
+    });
 }
 
-// Kotak api dihitung sekali saat aset dimuat. Kotak terbesar = utama, kotak kedua = samping.
-// Semua kotak ditampilkan di HUD supaya bisa dicek.
-function siapkanBoxEfek() {
-    const img = gbr.efek;
-    if (!img || !img.naturalWidth) return;
-    const kotak = kotakAktif(img);
-    if (kotak.length === 0) { efekBox = null; efekInfo = 'Api: tidak ada piksel aktif'; return; }
-    efekBox = { utama: kotak[0], samping: kotak[1] || kotak[0] };
-    const daftar = kotak.slice(0, 4).map((k, i) => (i + 1) + ':' + k.w + 'x' + k.h + '(' + k.n + ')').join(' ');
-    efekInfo = 'Api ' + kotak.length + ' kotak ' + daftar;
-}
-
-function muatAset() {
-    return Promise.all(Object.entries(ASET).map(([k, f]) => new Promise((res, rej) => {
-        const im = new Image();
-        im.onload = () => { gbr[k] = im; res(); };
-        im.onerror = () => rej(new Error('Gagal memuat ' + f));
-        im.src = f;
-    })));
-}
-
+// Bentuk yang dipakai sebuah komponen (normal atau cermin)
 function sh(c) {
     const b = bentuk[c.id];
     return c.flip ? b.flip[c.rot] : b.rot[c.rot];
 }
-function cellAbs(c) {
+// Semua sel mutlak yang ditempati sebuah komponen
+function selAbsolut(c) {
     return sh(c).cells.map(([x, y]) => [c.ox + x, c.oy + y]);
-}
-function sameSet(a, b) {
-    if (a.length !== b.length) return false;
-    const s = new Set(a.map(([i, j]) => kunci(i, j)));
-    return b.every(([i, j]) => s.has(kunci(i, j)));
 }
 
 // ==========================================
-// 4. MUAT DESAIN DARI DAFTAR
+// 5. OKUPASI DAN ATURAN
 // ==========================================
+function bangunOcc() {
+    occ = new Map();
+    comps.forEach((c, idx) => {
+        for (const [i, j] of selAbsolut(c)) occ.set(kunci(i, j), idx);
+    });
+}
+
+// Mencari komponen yang terhubung ke bagian permanen lewat sisi. Mengembalikan indeks yang terhubung.
+function terhubungSet(list, occF) {
+    const hasil = new Set();
+    const q = [];
+    const seen = new Set();
+    list.forEach((c, idx) => {
+        if (!c.permanen) return;
+        hasil.add(idx);
+        for (const [i, j] of selAbsolut(c)) {
+            const k = kunci(i, j);
+            if (!seen.has(k)) { seen.add(k); q.push([i, j]); }
+        }
+    });
+    while (q.length) {
+        const [i, j] = q.pop();
+        for (const [di, dj] of DIR4) {
+            const ni = i + di, nj = j + dj, k = kunci(ni, nj);
+            if (seen.has(k) || !occF.has(k)) continue;
+            seen.add(k);
+            hasil.add(occF.get(k));
+            q.push([ni, nj]);
+        }
+    }
+    return hasil;
+}
+
+// Mengecek kandidat komponen baru terhadap bangunan yang sudah ada.
+// Mengembalikan null kalau boleh, atau alasan penolakan.
+function validasiKandidat(cands) {
+    const full = comps.concat(cands);
+    const occF = new Map();
+    let keluar = false, tabrak = false;
+    full.forEach((c, idx) => {
+        const baru = idx >= comps.length;
+        for (const [i, j] of selAbsolut(c)) {
+            if (!dalam(i, j)) { if (baru) keluar = true; continue; }
+            const k = kunci(i, j);
+            if (occF.has(k)) { if (baru) tabrak = true; continue; }
+            occF.set(k, idx);
+        }
+    });
+    if (keluar) return 'di luar area';
+    if (tabrak) return 'bertabrakan';
+
+    const hub = T.hubung ? terhubungSet(full, occF) : null;
+    for (let n = 0; n < cands.length; n++) {
+        const c = cands[n];
+        const pre = n > 0 ? 'cermin: ' : '';
+        if (hub && !hub.has(full.indexOf(c))) return pre + 'menggantung';
+        const aturan = T.aturan[c.id];
+        const r = aturan ? aturan(c, occF, full) : null;
+        if (r) return pre + r;
+    }
+    return null;
+}
+
+// Cek daftar sisa setelah penghapusan. Semua bagian harus tetap terhubung dan aturan tetap berlaku.
+function cekSisaValid(sisa) {
+    if (!T.hubung) return true;
+    const occS = new Map();
+    sisa.forEach((c, idx) => {
+        for (const [i, j] of selAbsolut(c)) occS.set(kunci(i, j), idx);
+    });
+    const hub = terhubungSet(sisa, occS);
+    for (let n = 0; n < sisa.length; n++) {
+        const c = sisa[n];
+        if (c.permanen) continue;
+        if (!hub.has(n)) return false;
+        const aturan = T.aturan[c.id];
+        if (aturan && aturan(c, occS, sisa)) return false;
+    }
+    return true;
+}
+
+// Aturan pendorong utama dan samping: di bawah inti, tidak sejajar, maksimal 5 per sisi
+function sisiPendorong(x, icx) {
+    const s = sh(x);
+    return (x.ox + s.w / 2) < icx ? 'kiri' : 'kanan';
+}
+function aturanPendorong(c, occF, full) {
+    const inti = full.find(x => x.id === 'inti');
+    if (!inti) return null;
+    const si = sh(inti);
+    if (c.oy <= inti.oy + si.h - 1) return 'pendorong harus di bawah inti';
+    const icx = inti.ox + si.w / 2;
+    const sisi = sisiPendorong(c, icx);
+    let n = 0;
+    for (const x of full) {
+        if (x === c || !PENDORONG.includes(x.id)) continue;
+        if (sisiPendorong(x, icx) === sisi) n++;
+    }
+    if (n >= MAKS_PENDORONG_SISI) return 'maks ' + MAKS_PENDORONG_SISI + ' pendorong di sisi ' + sisi;
+    return null;
+}
+
+// Apakah sel tepi (x, y) berada di sisi yang dimaksud
+function tepiSel(s, x, y, dx, dy) {
+    if (dx === 1) return x === s.w - 1;
+    if (dx === -1) return x === 0;
+    if (dy === 1) return y === s.h - 1;
+    return y === 0;
+}
+
+// Sel miring: setidaknya satu sisi datarnya harus menempel. Sisi miring tidak dihitung.
+function aturanSelMiring(c, occF) {
+    const s = sh(c);
+    if (!s.flat || s.flat.length === 0) return null;
+    const sendiri = new Set(selAbsolut(c).map(([i, j]) => kunci(i, j)));
+    for (const [x, y] of s.cells) {
+        for (const [dx, dy] of s.flat) {
+            if (!tepiSel(s, x, y, dx, dy)) continue;
+            const k = kunci(c.ox + x + dx, c.oy + y + dy);
+            if (!sendiri.has(k) && occF.has(k)) return null;
+        }
+    }
+    return 'sisi datar sel miring tidak menempel';
+}
+
+// ==========================================
+// 6. TARUH, HAPUS, DAN RIWAYAT
+// ==========================================
+// Membuat grup penaruhan: bagian asli, dan pasangan cerminnya kalau cermin menyala.
+// Bagian yang bayangannya identik dengan dirinya sendiri tidak digandakan.
+function buatGrup(id, ox, oy, rot, pakaiCermin = cerminOn) {
+    const A = { id, ox, oy, rot, flip: false, gid: null };
+    const grup = [A];
+    if (pakaiCermin) {
+        const s = sh(A);
+        const B = { id, ox: AREA - ox - s.w, oy, rot, flip: true, gid: null };
+        const ka = selAbsolut(A).map(([i, j]) => kunci(i, j)).sort().join(';');
+        const kb = selAbsolut(B).map(([i, j]) => kunci(i, j)).sort().join(';');
+        if (ka !== kb) grup.push(B);
+    }
+    return grup;
+}
+
+function simpan() {
+    riwayat.push(comps.map(c => ({ ...c })));
+    if (riwayat.length > RIWAYAT_MAKS) riwayat.shift();
+}
+function undo() {
+    const s = riwayat.pop();
+    if (!s) return;
+    comps = s;
+    bangunOcc();
+}
+
+function taruhGrup(grup) {
+    if (validasiKandidat(grup)) return false;
+    simpan();
+    if (grup.length > 1) {
+        const g = gidBaru();
+        grup.forEach(c => { c.gid = g; });
+    }
+    comps.push(...grup);
+    bangunOcc();
+    return true;
+}
+
+// Hapus satu bagian. Kalau bagian itu punya pasangan cermin, pasangannya ikut dihapus.
+function hapusDi(i, j) {
+    const idx = occ.get(kunci(i, j));
+    if (idx === undefined) return;
+    const c = comps[idx];
+    if (c.permanen) return;
+    const ikut = c.gid != null ? comps.filter(x => x.gid === c.gid) : [c];
+    const sisa = comps.filter(x => !ikut.includes(x));
+    if (!cekSisaValid(sisa)) {
+        tampilPesan('Tidak bisa dihapus: ada bagian yang jadi menggantung');
+        return;
+    }
+    if (!sudahSnap) { simpan(); sudahSnap = true; }
+    comps = sisa;
+    bangunOcc();
+}
+
+// Garis antar sel supaya hapus cepat tidak meninggalkan sel
+function sapuGaris(a, b) {
+    let x0 = a.i, y0 = a.j;
+    const x1 = b.i, y1 = b.j;
+    const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    while (true) {
+        hapusDi(x0, y0);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+function kosongkan() {
+    if (!comps.some(c => !c.permanen)) return;
+    if (!confirm('Hapus semua komponen? Komponen permanen tetap.')) return;
+    simpan();
+    comps = comps.filter(c => c.permanen);
+    bangunOcc();
+}
+
+// Bentuk berpusat di sel bawah jari
+function anchor(id, pos, rot) {
+    const s = bentuk[id].rot[rot];
+    return { ox: pos.i - Math.floor(s.w / 2), oy: pos.j - Math.floor(s.h / 2) };
+}
+
+function statusGhost() {
+    if (aksi !== 'tempat' || !alat || !kursor) return null;
+    const { ox, oy } = anchor(alat, kursor, rotSiap);
+    const grup = buatGrup(alat, ox, oy, rotSiap);
+    return { grup, alasan: validasiKandidat(grup) };
+}
+
+// Komponen permanen dipasang di tengah bingkai, dengan posisi relatif bagiannya
+function pasangPermanen() {
+    const pertama = bentuk[T.permanen[0]];
+    const F = {
+        x: Math.round(PUSAT - pertama.fw / 2),
+        y: Math.round(PUSAT - pertama.fh / 2)
+    };
+    comps = T.permanen.map(n => {
+        const b = bentuk[n];
+        return { id: n, ox: F.x + b.minI, oy: F.y + b.minJ, rot: 0, flip: false, gid: null, permanen: true };
+    });
+    bangunOcc();
+}
+
+function tampilPesan(teks, ms = PESAN_MS, warna = '#fca5a5') {
+    pesanSementara = { teks, sampai: performance.now() + ms, warna };
+}
+
+// ==========================================
+// 7. TOMBOL ALAT DAN PUTAR
+// ==========================================
+function pilihAlat(id) {
+    if (id !== 'hapus' && !(bentuk[id] && bentuk[id].rot)) return;
+    alat = alat === id ? null : id;   // klik lagi = batal
+    aksi = null;
+}
+
+function putarSiap() {
+    if (!T.bentuk.includes(alat)) return;
+    rotSiap = (rotSiap + 1) % 4;
+    holoAlat = alat;
+    holoPos = kursor ? { ...kursor } : null;
+    holoSampai = performance.now() + HOLO_MS;
+}
+
+// ==========================================
+// 8. KAMERA DAN MODE
+// ==========================================
+function ubahZoom(arah) {
+    kamera.skala = clamp(kamera.skala * (arah > 0 ? ZOOM_LANGKAH : 1 / ZOOM_LANGKAH), ZOOM_MIN, ZOOM_MAKS);
+}
+
+function fitBuild() {
+    kamera.x = PX_AREA / 2;
+    kamera.y = PX_AREA / 2;
+    kamera.skala = clamp(Math.min(W, H) / (PX_AREA * 1.05), ZOOM_MIN, ZOOM_MAKS);
+}
+
+function fitUji() {
+    if (comps.length === 0) { fitBuild(); return; }
+    let minI = Infinity, minJ = Infinity, maksI = -Infinity, maksJ = -Infinity;
+    for (const c of comps) {
+        const s = sh(c);
+        minI = Math.min(minI, c.ox); minJ = Math.min(minJ, c.oy);
+        maksI = Math.max(maksI, c.ox + s.w); maksJ = Math.max(maksJ, c.oy + s.h);
+    }
+    const w = (maksI - minI) * C, h = (maksJ - minJ) * C;
+    kamera.x = minI * C + w / 2;
+    kamera.y = minJ * C + h / 2;
+    kamera.skala = clamp(Math.min(W, H) * 0.85 / Math.max(w, h), ZOOM_MIN, ZOOM_MAKS);
+}
+
+// Sinkronkan tombol dan bilah dengan mode saat ini
+function segarkanUI() {
+    tombolMode.textContent = mode === 'bangun' ? 'UJI' : 'EDIT';
+    bilah.classList.toggle('sembunyi', mode === 'uji');
+    opsi.classList.toggle('sembunyi', mode === 'uji');
+    tombolSalin.classList.toggle('sembunyi', mode !== 'uji');
+    segarkanOpsi();
+    perbaruiTombol();
+}
+
+function segarkanOpsi() {
+    btnGrid.textContent = 'Grid: ' + (gridOn ? 'On' : 'Off');
+    btnGrid.classList.toggle('aktif', gridOn);
+    btnCermin.textContent = 'Cermin: ' + (cerminOn ? 'On' : 'Off');
+    btnCermin.classList.toggle('aktif', cerminOn);
+}
+
+function keBangun() {
+    mode = 'bangun';
+    alat = null;
+    aksi = null;
+    holoSampai = 0;
+    fitBuild();
+    segarkanUI();
+}
+
+// ==========================================
+// 9. MODAL DAN MENU
+// ==========================================
+function bukaModal(judul, isi) {
+    modalJudul.textContent = judul;
+    modalIsi.innerHTML = '';
+    modalIsi.appendChild(isi);
+    modal.classList.remove('sembunyi');
+}
+function tutupModal() {
+    modal.classList.add('sembunyi');
+}
+function tombolModal(label, fn) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', fn);
+    return b;
+}
+function paragraf(teks) {
+    const p = document.createElement('p');
+    p.textContent = teks;
+    p.style.margin = '0';
+    return p;
+}
+// Modal informasi dengan satu tombol Tutup
+function bukaInfo(judul, teks) {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(paragraf(teks));
+    k.appendChild(tombolModal('Tutup', tutupModal));
+    bukaModal(judul, k);
+}
+modal.addEventListener('click', e => { if (e.target === modal) tutupModal(); });
+
+// Miniatur bentuk untuk panel, diperkecil dengan piksel tajam
+function thumb(src) {
+    const max = 56;
+    const sc = Math.min(max / src.width, max / src.height);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(src.width * sc));
+    c.height = Math.max(1, Math.round(src.height * sc));
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+}
+
+function bukaPanelBentuk() {
+    const g = document.createElement('div');
+    g.className = 'grid';
+    for (const n of T.bentuk) {
+        if (!bentuk[n] || !bentuk[n].rot) continue;
+        const b = tombolModal(NAMA[n] || n, () => {
+            pilihAlat(n);
+            tutupModal();
+            perbaruiTombol();
+        });
+        b.prepend(thumb(bentuk[n].rot[0].canvas));
+        g.appendChild(b);
+    }
+    bukaModal('Pilih bentuk', g);
+}
+
+function bukaMenu() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(tombolModal('Impor Desain', bukaImpor));
+    k.appendChild(tombolModal('Daftar Kapal', bukaDaftar));
+    k.appendChild(tombolModal('Kosong', () => { tutupModal(); kosongkan(); perbaruiTombol(); }));
+    k.appendChild(tombolModal('Tema', bukaTema));
+    k.appendChild(tombolModal('Tutup', tutupModal));
+    bukaModal('Menu', k);
+}
+
+function bukaTema() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    for (const id in TEMA) {
+        k.appendChild(tombolModal(TEMA[id].nama + (id === temaId ? ' (aktif)' : ''), () => {
+            tutupModal();
+            gantiTema(id);
+        }));
+    }
+    k.appendChild(tombolModal('Batal', tutupModal));
+    bukaModal('Pilih tema', k);
+}
+
+function gantiTema(id) {
+    if (id === temaId) return;
+    if (comps.some(c => !c.permanen) && !confirm('Ganti tema? Desain sekarang akan dihapus.')) return;
+    muatTema(id);
+}
+
+// ==========================================
+// 10. VALIDASI, SALIN, DAN IMPOR DESAIN
+// ==========================================
+// Mengembalikan pesan galat, atau null kalau desain valid. Versi 1 dan 2 sama-sama diterima.
+function validasiDesain(o) {
+    if (!o || typeof o !== 'object') return 'Isi bukan desain';
+    if (o.versi !== 1 && o.versi !== 2) return 'Versi desain tidak dikenal';
+    if (!TEMA[o.tema]) return 'Tema tidak dikenal: ' + o.tema;
+    if (o.area !== undefined && o.area !== TEMA[o.tema].area) return 'Ukuran kanvas tidak cocok dengan tema';
+    if (o.versi === 1) return Array.isArray(o.komponen) ? null : 'Daftar komponen tidak ada';
+    if (!Array.isArray(o.bentuk)) return 'Daftar bentuk tidak ada';
+    if (o.baris !== undefined && !Array.isArray(o.baris)) return 'Format baris tidak valid';
+    return null;
+}
+
+// Mengubah kanvas sel 1x1 dan ruang kosong menjadi teks per baris (dari atas ke bawah)
+function kodeBaris() {
+    const sel = new Set();
+    for (const c of comps) if (!c.permanen && c.id === 'sel16x16') sel.add(kunci(c.ox, c.oy));
+    const hasil = [];
+    for (let j = 0; j < AREA; j++) {
+        const bagian = [];
+        let i = 0;
+        while (i < AREA) {
+            const isi = sel.has(kunci(i, j));
+            let n = 1;
+            while (i + n < AREA && sel.has(kunci(i + n, j)) === isi) n++;
+            if (isi) bagian.push('sel x' + n);
+            else if (n >= MIN_KOSONG) bagian.push('kosong x' + n);
+            else for (let q = 0; q < n; q++) bagian.push('.');
+            i += n;
+        }
+        hasil.push(bagian.join(', '));
+    }
+    return hasil;
+}
+
+// Membaca satu baris teks kembali menjadi daftar sel terisi. Null kalau baris rusak.
 function urai(teks) {
     if (typeof teks !== 'string') return null;
     const hasil = new Array(AREA).fill(false);
@@ -381,7 +809,11 @@ function urai(teks) {
     for (const raw of teks.split(',')) {
         const t = raw.trim();
         if (t === '') continue;
-        if (t === '.') { if (i >= AREA) return null; i++; continue; }
+        if (t === '.') {
+            if (i >= AREA) return null;
+            i++;
+            continue;
+        }
         const m = /^(sel|kosong) x(\d+)$/.exec(t);
         if (!m) return null;
         const n = parseInt(m[2], 10);
@@ -392,881 +824,592 @@ function urai(teks) {
     return i === AREA ? hasil : null;
 }
 
-// Kerangka dan inti dipasang di tengah, sama seperti build
-function pasangPermanen() {
-    const k = bentuk.kerangka, n = bentuk.inti;
-    const fx = Math.round(AREA / 2 - k.fw / 2);
-    const fy = Math.round(AREA / 2 - k.fh / 2);
-    return [
-        { id: 'kerangka', ox: fx + k.minI, oy: fy + k.minJ, rot: 0, flip: false, permanen: true },
-        { id: 'inti', ox: fx + n.minI, oy: fy + n.minJ, rot: 0, flip: false, permanen: true }
-    ];
-}
-
-function bentukDariDesain(d) {
-    AREA = d.area || AREA_DEF;
-    const list = pasangPermanen();
-    const occ = new Set();
-    for (const c of list) for (const [i, j] of cellAbs(c)) occ.add(kunci(i, j));
-    let galat = 0;
-    const tambah = c => {
-        const cs = cellAbs(c);
-        if (cs.some(([i, j]) => occ.has(kunci(i, j)))) return false;
-        cs.forEach(([i, j]) => occ.add(kunci(i, j)));
-        list.push(c);
-        return true;
-    };
-
-    for (const e of d.bentuk || []) {
-        if (!e || !bentuk[e.id] || e.id === 'kerangka' || e.id === 'inti' ||
-            !Number.isInteger(e.x) || !Number.isInteger(e.y)) { galat++; continue; }
-        const rot = ((e.rot || 0) % 4 + 4) % 4;
-        const a = { id: e.id, ox: e.x, oy: e.y, rot, flip: false, permanen: false };
-        if (!tambah(a)) { galat++; continue; }
-        if (e.cermin === true) {
-            const s = sh(a);
-            const b = { id: e.id, ox: AREA - e.x - s.w, oy: e.y, rot, flip: true, permanen: false };
-            if (sameSet(cellAbs(a), cellAbs(b))) continue;
-            if (!tambah(b)) galat++;
-        }
-    }
-
-    if (Array.isArray(d.baris) && d.baris.length === AREA) {
-        for (let j = 0; j < AREA; j++) {
-            const baris = urai(d.baris[j]);
-            if (!baris) { galat++; continue; }
-            for (let i = 0; i < AREA; i++) {
-                if (baris[i] && !occ.has(kunci(i, j))) {
-                    tambah({ id: 'sel16x16', ox: i, oy: j, rot: 0, flip: false, permanen: false });
-                }
-            }
-        }
-    }
-    return { list, galat };
-}
-
-// ==========================================
-// 5. FISIKA: MASSA, INERSIA, DAN PENDORONG
-// ==========================================
-function hitungFisika() {
-    const sel = new Map();
-    for (const c of comps) for (const [i, j] of cellAbs(c)) sel.set(kunci(i, j), [i, j]);
-    const n = sel.size;
-
-    let sumX = 0, sumY = 0;
-    for (const [i, j] of sel.values()) { sumX += (i + 0.5) * C; sumY += (j + 0.5) * C; }
-    const cmx = sumX / n, cmy = sumY / n;
-
-    let I = 0;
-    for (const [i, j] of sel.values()) {
-        const dx = (i + 0.5) * C - cmx, dy = (j + 0.5) * C - cmy;
-        I += KG_SEL * (dx * dx + dy * dy);
-    }
-
-    const nInti = bentuk.inti.rot[0].cells.length;
-
-    const th = [];
+// Data desain dari kondisi build sekarang. Komponen permanen tidak ikut disimpan.
+function bentukDesain(nama) {
+    const obj = { versi: VERSI_DESAIN, tema: temaId, nama, area: AREA };
+    if (comps.some(c => !c.permanen && c.id === 'sel16x16' && c.gid != null)) obj.cermin = true;
+    if (T.bentuk.includes('sel16x16')) obj.baris = kodeBaris();
+    obj.bentuk = [];
     for (const c of comps) {
-        if (c.id !== ID_UTAMA && c.id !== ID_SAMPING) continue;
-        const s = sh(c);
-        const cx = (c.ox + s.w / 2) * C, cy = (c.oy + s.h / 2) * C;
-
-        // Arah semburan di badan kapal. Utama: ke bawah. Samping: ke kanan saat rotasi 0.
-        let ex = c.id === ID_UTAMA ? 0 : 1;
-        let ey = c.id === ID_UTAMA ? 1 : 0;
-        for (let r = 0; r < c.rot; r++) { const t = ex; ex = -ey; ey = t; }
-        if (c.flip) ex = -ex;
-
-        const half = Math.abs(ex) * s.w * C / 2 + Math.abs(ey) * s.h * C / 2;
-        const lx = cx - cmx, ly = cy - cmy;
-        th.push({
-            tipe: c.id === ID_UTAMA ? 'utama' : 'samping',
-            lx, ly,
-            ex, ey,
-            dx: -ex, dy: -ey,                     // arah dorong = berlawanan semburan
-            ax: lx + ex * half, ay: ly + ey * half, // titik nozzle
-            fmax: c.id === ID_UTAMA ? GAYA_UTAMA : GAYA_SAMPING,
-            t: 0, wdx: 0, wdy: 0, wrx: 0, wry: 0, tq: 0
-        });
+        // Bagian cermin tidak ditulis: pasangannya dibuat ulang saat impor
+        if (c.permanen || c.flip || c.id === 'sel16x16') continue;
+        const e = { id: c.id, x: c.ox, y: c.oy, rot: c.rot };
+        if (c.gid != null) e.cermin = true;
+        obj.bentuk.push(e);
     }
-
-    // Pendorong lawan arah: semburan menghadap ke depan (ke atas di badan kapal)
-    const remMax = th.filter(t => t.ey < -0.7).reduce((s, t) => s + t.fmax, 0);
-    // Pendorong maju: dorongan mengarah ke depan (ke atas di badan kapal)
-    const dorongMaju = th.filter(t => t.dy < -0.7).reduce((s, t) => s + t.fmax, 0);
-    // Total gaya maksimum semua pendorong, untuk menghitung fraksi daya suara
-    const totalFmax = th.reduce((s, t) => s + t.fmax, 0);
-
-    fisika = { m: n * KG_SEL, I, cmx, cmy, nInti, th, remMax, dorongMaju, totalFmax, n };
+    return obj;
 }
 
-// Kecepatan belok yang aman untuk sudut tikungan tertentu (dari file 2)
-function kecepatanBelok(besarSudut) {
-    const belokMaks = A_LATERAL / JENIS_AKTIF.omega;
-    let f = FAKTOR_SUDUT[FAKTOR_SUDUT.length - 1].f;
-    for (const t of FAKTOR_SUDUT) {
-        if (besarSudut <= t.maks) { f = t.f; break; }
-    }
-    return Math.min(belokMaks, JENIS_AKTIF.lurus * f);
+// Membaca daftar-kapal.json dari repo. Mengembalikan jenis hasil supaya pesan galatnya jelas.
+function bacaDaftarRepo() {
+    if (location.protocol === 'file:') return Promise.resolve({ kind: 'file' });
+    if (!navigator.onLine) return Promise.resolve({ kind: 'offline' });
+    return fetch(FILE_DAFTAR, { cache: 'no-store' })
+        .then(r => {
+            if (r.status === 404) return { kind: 'tidak_ada' };
+            if (!r.ok) return { kind: 'http', status: r.status };
+            return r.text().then(teks => {
+                let o;
+                try { o = JSON.parse(teks); }
+                catch (e) { return { kind: 'json' }; }
+                if (!o || typeof o !== 'object' || !Array.isArray(o.desain)) return { kind: 'format' };
+                return { kind: 'ok', desain: o.desain };
+            });
+        })
+        .catch(() => ({ kind: 'offline' }));
 }
 
-// Jari-jari belok dari kecepatan belok
-function jariBelok(v) {
-    return v / JENIS_AKTIF.omega;
-}
-
-// Perlambatan maju dari gaya pendorong maju (dengan faktor pengaman)
-function aMajuAman(m) {
-    return Math.max(0.05, FAKTOR_REM * fisika.dorongMaju / m);
-}
-
-// ==========================================
-// 6. RENCANA RUTE: LAJU PUNCAK DAN TITIK MULAI REM
-// ==========================================
-// Titik di pita yang berjarak d dari titik akhir (dihitung mundur sepanjang rute)
-function titikDariAkhir(list, d) {
-    let sisa = 0;
-    for (let i = list.length - 1; i > 0; i--) {
-        const seg = dist(list[i - 1], list[i]);
-        if (seg > 0 && sisa + seg >= d) {
-            const t = (d - sisa) / seg;
-            return {
-                x: list[i].x + (list[i - 1].x - list[i].x) * t,
-                y: list[i].y + (list[i - 1].y - list[i].y) * t
-            };
-        }
-        sisa += seg;
-    }
-    return { x: list[0].x, y: list[0].y };
-}
-
-// Rencana perjalanan: dihitung sekali saat tujuan dipasang.
-// Perlambatan dimulai dari nilai awal yang konservatif, lalu diperbarui dari pengukuran saat rem.
-function hitungRencana(list) {
-    const m = fisika.m;
-    const L = panjangDaftar(list);
-    const aTeori = Math.max(0.05, FAKTOR_REM * fisika.remMax / m);
-    const aAwal = Math.max(0.05, aTeori * SKALA_REM_AWAL);
-    const aM = aMajuAman(m);
-    const vP = Math.min(JENIS_AKTIF.lurus, Math.sqrt(L / (1 / (2 * aM) + 1 / (2 * aAwal))));
-    const jarakRem = Math.min(L, vP * vP / (2 * aAwal));
-
-    kapal.aRemTeori = aTeori;
-    kapal.aRemUkur = aAwal;
-    kapal.aRemPakai = aAwal;
-    kapal.vPuncak = vP;
-    kapal.jarakRem = jarakRem;
-    kapal.titikMulaiRem = titikDariAkhir(list, jarakRem);
-}
-
-// Panjang total sebuah daftar titik
-function panjangDaftar(list) {
-    let s = 0;
-    for (let i = 0; i < list.length - 1; i++) s += dist(list[i], list[i + 1]);
-    return s;
-}
-
-// Arah segmen pita di posisi proyeksi kapal (arah gerak yang diinginkan)
-function arahSegmen(p) {
-    const r = kapal.rute;
-    const a = r[p.seg], b = r[p.seg + 1];
-    const dx = b.x - a.x, dy = b.y - a.y;
-    if (Math.hypot(dx, dy) < 1) return kapal.th;
-    return arahKe(dx, dy);
-}
-
-// Kendali gerak. Urutan keputusan:
-// 1. Dalam radius: kendalikan posisi menuju pusat tujuan, dan luruskan arah ke bayangan.
-// 2. Lewat tujuan: rem lurus dulu sampai pelan, baru berputar menuju bayangan. Tidak boleh berputar sambil melaju.
-// 3. Fase rem: mulai saat sisa pita sama dengan jarak rem terhitung dari kecepatan sekarang.
-//    Kecepatan dibatasi kurva sqrt(2 · aRem · sisa) dan dipaksa turun, tanpa peduli arah kapal.
-// 4. Jalan: ikuti pita, koreksi tepi, batas belok.
-function autopilot(m, I) {
-    const k = kapal;
-    let hd = k.th, kv = KV;
-    let vdx = 0, vdy = 0;      // kecepatan yang diinginkan (m/s), arah dunia
-    k.sim = 0;
-    k.belok = false;
-    k.mengerem = false;
-    k.remPenuh = false;
-
-    if (k.target) {
-        const proj = updateSeg();
-        const dTarget = dist(k, k.target);
-        const kecepatan = Math.hypot(k.vx, k.vy);
-        const radius = tolRadius();
-        const selisihArah = Math.abs(sudutSelisih(k.target.th, k.th));
-
-        // Berhenti: posisi, kecepatan, arah, dan laju putar memenuhi toleransi
-        if (dTarget <= radius && kecepatan <= TOL_V && selisihArah <= TOL_SUDUT && Math.abs(k.w) <= TOL_W) {
-            k.target = null;
-            k.rute = [];
-            k.seg = 0;
-            k.mode = 'diam';
-            k.vPuncak = 0;
-            k.jarakRem = 0;
-            k.titikMulaiRem = null;
-            tampilPesan('Sampai di tujuan');
-        } else {
-            let sisa = dTarget, sim = 0;
-            let arahPita = arahKe(k.target.x - k.x, k.target.y - k.y);
-            if (proj) {
-                sisa = sisaRute(proj);
-                sim = simpanganDariRute(proj);
-                arahPita = arahSegmen(proj);
-            }
-            k.sim = sim;
-
-            const aR = k.aRemPakai;
-            const vEnv = Math.sqrt(2 * aR * Math.max(0, sisa));
-            const jarakRemNow = (kecepatan * kecepatan) / (2 * aR) * MARGIN_REM;
-            const dalamRadius = dTarget <= radius;
-            const lewat = sisa <= 0.5 && dTarget > radius;
-
-            if (dalamRadius) {
-                // Kendali posisi akhir: dorong menuju pusat tujuan, bukan hanya menahan
-                k.mode = 'tahan';
-                hd = k.target.th;
-                kv = KV_AKHIR;
-                const vPos = Math.min(KPOS * dTarget, Math.sqrt(2 * aR * dTarget));
-                if (dTarget > 1e-6) {
-                    vdx = (k.target.x - k.x) / dTarget * vPos;
-                    vdy = (k.target.y - k.y) / dTarget * vPos;
-                }
-            } else if (lewat) {
-                k.mode = 'lewat';
-                if (kecepatan > LEWAT_V) {
-                    // Rem lurus ke arah gerak sekarang. Heading tidak dipindah ke bayangan dulu.
-                    hd = arahKe(k.vx, k.vy);
-                    k.remPenuh = true;
-                    kv = KV_REM;
-                } else {
-                    hd = arahKe(k.target.x - k.x, k.target.y - k.y);
-                    const vT = Math.min(KPOS * dTarget, LEWAT_V);
-                    vdx = Math.sin(hd) * vT; vdy = -Math.cos(hd) * vT;
-                    kv = KV_AKHIR;
-                }
-            } else if (sisa <= jarakRemNow || kecepatan > vEnv + 0.5) {
-                k.mode = 'rem';
-                k.mengerem = true;
-                hd = arahPita;
-                kv = KV_REM;
-                if (kecepatan > vEnv) {
-                    k.remPenuh = true;      // di atas kurva: rem penuh, kecepatan dipaksa turun
-                } else {
-                    vdx = Math.sin(hd) * vEnv; vdy = -Math.cos(hd) * vEnv;
-                }
-            } else if (sisa <= ZONA_AKHIR) {
-                k.mode = 'akhir';
-                hd = arahKe(k.target.x - k.x, k.target.y - k.y);
-                const vT = Math.min(vEnv, KPOS * dTarget);
-                vdx = Math.sin(hd) * vT; vdy = -Math.cos(hd) * vT;
-                kv = kecepatan > vT ? KV_REM : KV_AKHIR;
-            } else {
-                k.mode = 'jalan';
-                const tp = proj ? titikDepan(proj, LOOK) : { x: k.target.x, y: k.target.y };
-                hd = arahKe(tp.x - k.x, tp.y - k.y);
-
-                // Koreksi tepi lunak: mulai menggeser arah kembali ke rute
-                if (proj) {
-                    const batasLunak = (LEBAR_PITA / 2) * KOREKSI_TEPI;
-                    const batasKeras = LEBAR_PITA / 2;
-                    const lewatTepi = Math.abs(sim) - batasLunak;
-                    if (lewatTepi > 0) {
-                        const porsi = clamp(lewatTepi / (batasKeras - batasLunak), 0, 1);
-                        hd += (sim > 0 ? -1 : 1) * porsi * AMBANG_BELOK;
-                    }
-                }
-
-                const besarErr = Math.abs(sudutSelisih(hd, k.th));
-                k.belok = besarErr > AMBANG_BELOK;
-                let vT = k.belok ? kecepatanBelok(besarErr) : JENIS_AKTIF.lurus;
-                if (proj && Math.abs(sim) > LEBAR_PITA / 2) vT = Math.min(vT, kecepatanBelok(Math.PI / 2));
-                if (k.vPuncak > 0) vT = Math.min(vT, k.vPuncak);
-                vT = Math.min(vT, vEnv);
-                vdx = Math.sin(hd) * vT; vdy = -Math.cos(hd) * vT;
-                kv = kecepatan > vT ? KV_REM : KV;
-            }
-        }
-    }
-
-    const e = sudutSelisih(hd, k.th);
-
-    // Gaya menuju kecepatan yang diinginkan. Saat rem penuh, vdx/vdy = 0: gaya melawan kecepatan kapal.
-    const Fx = m * kv * (vdx - k.vx) + HAMBAT * m * k.vx;
-    const Fy = m * kv * (vdy - k.vy) + HAMBAT * m * k.vy;
-
-    // Torsi menuju laju putar yang diinginkan, dibatasi laju putar maksimum (anti-berputar)
-    const wDes = clamp(KH * e, -JENIS_AKTIF.omega, JENIS_AKTIF.omega);
-    const tau = I * KD * (wDes - k.w);
-    return { Fx, Fy, tau };
-}
-
-// Alokasi terpadu (dari patch): memilih kombinasi pendorong yang paling mendekati
-// tiga permintaan sekaligus, yaitu gaya X, gaya Y, dan torsi, dengan batas 0..1 per pendorong.
-function alokasi(Fx, Fy, tau) {
-    const th = fisika.th;
-    for (const t of th) t.t = 0;
-    if (th.length === 0) return;
-
-    // Torsi dinormalisasi menjadi satuan gaya memakai panjang karakteristik kapal
-    const L = Math.max(C, AREA * C * 0.25);
-    const target = [Fx, Fy, tau / L];
-
-    // Kontribusi setiap pendorong terhadap gaya X, gaya Y, dan torsi
-    const kolom = th.map(t => [
-        t.wdx * t.fmax,
-        t.wdy * t.fmax,
-        t.tq * t.fmax / L
-    ]);
-    const norm = kolom.map(c => c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
-
-    // Residual = target - kontribusi yang sudah dialokasikan
-    const residual = [...target];
-
-    // Coordinate descent dengan batas keluaran 0..1 per pendorong
-    const MAKS_ITERASI = 100;
-    const TOL_DELTA = 1e-6;
-
-    for (let iter = 0; iter < MAKS_ITERASI; iter++) {
-        let deltaMaks = 0;
-
-        for (let i = 0; i < th.length; i++) {
-            if (norm[i] < 1e-12) continue;
-
-            const c = kolom[i];
-            const lama = th[i].t;
-
-            const koreksi = (
-                c[0] * residual[0] +
-                c[1] * residual[1] +
-                c[2] * residual[2]
-            ) / norm[i];
-
-            const baru = clamp(lama + koreksi, 0, 1);
-            const delta = baru - lama;
-
-            if (Math.abs(delta) < 1e-12) continue;
-
-            th[i].t = baru;
-
-            residual[0] -= c[0] * delta;
-            residual[1] -= c[1] * delta;
-            residual[2] -= c[2] * delta;
-
-            deltaMaks = Math.max(deltaMaks, Math.abs(delta));
-        }
-
-        if (deltaMaks < TOL_DELTA) break;
+// Pesan untuk setiap jenis hasil baca daftar
+function pesanDaftar(kind, status) {
+    switch (kind) {
+        case 'file': return 'Game dibuka dari file di HP, jadi daftar-kapal.json tidak bisa dibaca. Buka game lewat link GitHub Pages.';
+        case 'offline': return 'HP sedang offline, daftar-kapal.json tidak bisa dibaca.';
+        case 'tidak_ada': return 'daftar-kapal.json belum ada di repo.';
+        case 'json': return 'daftar-kapal.json rusak: isinya bukan JSON yang valid.';
+        case 'format': return 'Format daftar-kapal.json tidak sesuai: harus ada kunci "desain" yang berisi daftar.';
+        case 'http': return 'Gagal membaca daftar-kapal.json (HTTP ' + status + ').';
+        default: return '';
     }
 }
 
-// ==========================================
-// 7. LANGKAH FISIKA
-// ==========================================
-function langkah(dt) {
-    const f = fisika;
-    const m = f.m, I = f.I;
-    const cs = Math.cos(kapal.th), sn = Math.sin(kapal.th);
-    const vSebelum = Math.hypot(kapal.vx, kapal.vy);
+// Nama otomatis: "Kapal" dengan nomor terkecil yang belum dipakai
+function namaOtomatis(list) {
+    const pakai = new Set(list.map(d => d.nama));
+    let n = 1;
+    while (pakai.has('Kapal ' + n)) n++;
+    return 'Kapal ' + n;
+}
 
-    for (const t of f.th) {
-        t.wdx = t.dx * cs - t.dy * sn;  t.wdy = t.dx * sn + t.dy * cs;
-        t.wrx = t.lx * cs - t.ly * sn;  t.wry = t.lx * sn + t.ly * cs;
-        t.tq = t.wrx * t.wdy - t.wry * t.wdx;
+function unduhFile(namaFile, teks) {
+    const blob = new Blob([teks], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = namaFile;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    tampilPesan('File diunduh: ' + namaFile, PESAN_MS, '#86efac');
+}
+
+function salinTeks(teks) {
+    const berhasil = () => tampilPesan('Teks tersalin. Tempel menggantikan isi daftar-kapal.json', PESAN_MS, '#86efac');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(teks).then(berhasil).catch(() => salinCadangan(teks, berhasil));
+    } else {
+        salinCadangan(teks, berhasil);
     }
-
-    const d = autopilot(m, I);
-    alokasi(d.Fx, d.Fy, d.tau);
-
-    // Batas daya dari inti reaktor
-    const pDem = f.th.reduce((s, t) => s + t.t * t.fmax, 0) * V_E / 2;
-    const pAv = f.nInti * DAYA_SEL;
-    const sP = pDem > pAv ? pAv / pDem : 1;
-
-    let Fx = 0, Fy = 0, tau = 0;
-    for (const t of f.th) {
-        t.t *= sP;
-        const g = t.t * t.fmax;
-        const gx = g * t.wdx, gy = g * t.wdy;
-        Fx += gx; Fy += gy;
-        tau += t.wrx * gy - t.wry * gx;
-    }
-
-    // Hambatan linear
-    Fx -= HAMBAT * m * kapal.vx;
-    Fy -= HAMBAT * m * kapal.vy;
-
-    kapal.vx += Fx / m * dt;
-    kapal.vy += Fy / m * dt;
-    kapal.x += kapal.vx * dt;
-    kapal.y += kapal.vy * dt;
-
-    // Rotasi, dengan laju putar dibatasi
-    const alpha = tau * ROT_FAKTOR / I - HAMBAT_PUTAR * kapal.w;
-    kapal.w += alpha * dt;
-    kapal.w = clamp(kapal.w, -JENIS_AKTIF.omega, JENIS_AKTIF.omega);
-    kapal.th += kapal.w * dt;
-
-    // Pengukuran perlambatan nyata saat rem penuh. Hasilnya dipakai untuk rencana berikutnya.
-    if (kapal.remPenuh && dt > 0) {
-        const vSesudah = Math.hypot(kapal.vx, kapal.vy);
-        const aObs = (vSebelum - vSesudah) / dt;
-        if (aObs > 0) {
-            kapal.aRemUkur = (1 - ALPHA_UKUR) * kapal.aRemUkur + ALPHA_UKUR * aObs;
-            kapal.aRemPakai = clamp(kapal.aRemUkur, SKALA_REM_MIN * kapal.aRemTeori, kapal.aRemTeori);
-        }
-    }
-
-    kapal.Fx = Fx; kapal.Fy = Fy;
-    kapal.pDem = pDem; kapal.pAv = pAv;
+}
+function salinCadangan(teks, berhasil) {
+    const ta = document.createElement('textarea');
+    ta.value = teks;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); berhasil(); }
+    catch (e) { tampilPesan('Gagal menyalin. Coba unduh file saja'); }
+    ta.remove();
 }
 
-// ==========================================
-// 8. PITA (JALUR) DAN PENYEDERHANAAN
-// ==========================================
-function jarakKeSegmen(p, a, b) {
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const L2 = dx * dx + dy * dy;
-    let t = L2 > 0 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2 : 0;
-    t = clamp(t, 0, 1);
-    return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
-}
-
-function sederhanakan(pts) {
-    if (pts.length <= 2) return pts.map(p => ({ x: p.x, y: p.y }));
-    const out = [{ x: pts[0].x, y: pts[0].y }];
-    let anchor = 0;
-    for (let k = 2; k < pts.length; k++) {
-        let ok = true;
-        for (let m = anchor + 1; m < k; m++) {
-            if (jarakKeSegmen(pts[m], pts[anchor], pts[k]) > TOL_SIMPLIF) { ok = false; break; }
-        }
-        if (!ok) { anchor = k - 1; out.push({ x: pts[anchor].x, y: pts[anchor].y }); }
-    }
-    const last = pts[pts.length - 1];
-    out.push({ x: last.x, y: last.y });
-    return out;
-}
-
-// Geometri satu sudut rute: A -> P -> B. Null kalau tidak bisa dihitung.
-function geometriTikungan(A, P, B) {
-    const d1 = { x: A.x - P.x, y: A.y - P.y };
-    const d2 = { x: B.x - P.x, y: B.y - P.y };
-    const l1 = Math.hypot(d1.x, d1.y), l2 = Math.hypot(d2.x, d2.y);
-    if (l1 < 1 || l2 < 1) return null;
-    const u1 = { x: d1.x / l1, y: d1.y / l1 };
-    const u2 = { x: d2.x / l2, y: d2.y / l2 };
-    const cosA = clamp(u1.x * u2.x + u1.y * u2.y, -1, 1);
-    const sudut = Math.acos(cosA);
-    const bis = { x: u1.x + u2.x, y: u1.y + u2.y };
-    const lb = Math.hypot(bis.x, bis.y);
-    if (lb < 1e-6) return null;
-    return { u1, u2, l1, l2, sudut, belok: Math.PI - sudut, bis: { x: bis.x / lb, y: bis.y / lb } };
-}
-
-// Lengkung untuk sudut P. Null kalau panjang segmen tidak cukup.
-function busurDariGeometri(P, g) {
-    const v = kecepatanBelok(g.belok);
-    const R = jariBelok(v);
-    const jarakTangen = R / Math.tan(g.sudut / 2);
-    if (jarakTangen > Math.min(g.l1, g.l2)) return null;
-
-    const T1 = { x: P.x + g.u1.x * jarakTangen, y: P.y + g.u1.y * jarakTangen };
-    const T2 = { x: P.x + g.u2.x * jarakTangen, y: P.y + g.u2.y * jarakTangen };
-    const jarakPusat = R / Math.sin(g.sudut / 2);
-    const C0 = { x: P.x + g.bis.x * jarakPusat, y: P.y + g.bis.y * jarakPusat };
-    const a1 = Math.atan2(T1.y - C0.y, T1.x - C0.x);
-    const a2 = Math.atan2(T2.y - C0.y, T2.x - C0.x);
-    const da = sudutSelisih(a2, a1);
-    const titik = [];
-    const n = Math.max(2, Math.ceil(Math.abs(da) / BUSUR_LANGKAH));
-    for (let i = 0; i <= n; i++) {
-        const a = a1 + da * (i / n);
-        titik.push({ x: C0.x + R * Math.cos(a), y: C0.y + R * Math.sin(a) });
-    }
-    return { T1, T2, titik };
-}
-
-// Lintasan tikungan diperlebar: titik sudut digeser menjauh dari dalam tikungan
-// sampai lengkung muat. Lebar pita tetap; lintasannya yang memanjang.
-function lebarkanTikungan(pts) {
-    if (pts.length < 3) return pts;
-    const out = [pts[0]];
-    for (let i = 1; i < pts.length - 1; i++) {
-        const A = pts[i - 1], B = pts[i + 1];
-        let P = pts[i];
-        let busur = null;
-        for (let k = 0; k <= LEBAR_LANGKAH_MAKS; k++) {
-            const g = geometriTikungan(A, P, B);
-            if (!g || g.belok < AMBANG_BELOK) break;      // lurus atau tidak bisa dihitung
-            busur = busurDariGeometri(P, g);
-            if (busur) break;                             // lengkung sudah muat
-            // Tidak muat: geser P keluar dari dalam tikungan
-            P = { x: P.x - g.bis.x * LEBAR_LANGKAH, y: P.y - g.bis.y * LEBAR_LANGKAH };
-        }
-        if (busur) {
-            out.push(busur.T1, ...busur.titik.slice(1, -1), busur.T2);
-        } else {
-            out.push(P);                                  // titik (mungkin sudah digeser)
-        }
-    }
-    out.push(pts[pts.length - 1]);
-    return out;
-}
-
-function proyeksiDariSeg(fromSeg) {
-    const r = kapal.rute;
-    if (r.length < 2) return null;
-    let best = null;
-    const hi = Math.min(r.length - 2, fromSeg + SEG_WINDOW);
-    for (let i = fromSeg; i <= hi; i++) {
-        const a = r[i], b = r[i + 1];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const L2 = dx * dx + dy * dy;
-        let t = L2 > 0 ? ((kapal.x - a.x) * dx + (kapal.y - a.y) * dy) / L2 : 0;
-        t = clamp(t, 0, 1);
-        const px = a.x + dx * t, py = a.y + dy * t;
-        const d = Math.hypot(kapal.x - px, kapal.y - py);
-        if (!best || d < best.d) best = { seg: i, x: px, y: py, d };
-    }
-    return best;
-}
-
-// Simpangan tegak lurus dari garis rute. Positif = ke kiri arah rute.
-function simpanganDariRute(p) {
-    const r = kapal.rute;
-    const a = r[p.seg], b = r[p.seg + 1];
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const L = Math.hypot(dx, dy);
-    if (L < 1) return 0;
-    const nx = -dy / L, ny = dx / L;
-    return (kapal.x - p.x) * nx + (kapal.y - p.y) * ny;
-}
-
-function updateSeg() {
-    const p = proyeksiDariSeg(kapal.seg);
-    if (p) kapal.seg = p.seg;
-    return p;
-}
-
-function sisaRuteDepan() {
-    const r = kapal.rute;
-    if (r.length < 2) return [];
-    const p = proyeksiDariSeg(kapal.seg);
-    if (!p) return [];
-    return [{ x: p.x, y: p.y }, ...r.slice(p.seg + 1)];
-}
-
-// Panjang pita yang tersisa dari posisi proyeksi kapal sampai titik terakhir
-function sisaRute(p) {
-    const r = kapal.rute;
-    let s = dist(p, r[p.seg + 1]);
-    for (let i = p.seg + 1; i < r.length - 1; i++) s += dist(r[i], r[i + 1]);
-    return s;
-}
-
-function titikDepan(p, jarak) {
-    const r = kapal.rute;
-    let prev = { x: p.x, y: p.y }, acc = 0;
-    for (let i = p.seg + 1; i < r.length; i++) {
-        const seg = dist(prev, r[i]);
-        if (seg > 0 && acc + seg >= jarak) {
-            const t = (jarak - acc) / seg;
-            return { x: prev.x + (r[i].x - prev.x) * t, y: prev.y + (r[i].y - prev.y) * t };
-        }
-        acc += seg;
-        prev = r[i];
-    }
-    return r[r.length - 1];
-}
-
-// Daftar titik yang sedang digambar. Saat menyambung, bagian rute lama ikut di depannya.
-function previewList() {
-    if (ptr && ptr.aksi === 'sambung') return [...sisaRuteDepan(), ...draftPts.slice(1)];
-    return draftPts;
-}
-
-// Pasang rute: sederhanakan, lalu lebarkan tikungan. Tujuan = titik terakhir, dengan arah hadap.
-// Rencana perjalanan (laju puncak, titik mulai rem) dihitung di sini.
-function kunciJalur() {
-    let list = sederhanakan(previewList());
-    if (list.length < 2) return;
-    const akhir = list[list.length - 1];
-    const prev = list[list.length - 2];
-    list = lebarkanTikungan(list);
-    kapal.rute = list;
-    kapal.seg = 0;
-    kapal.target = { x: akhir.x, y: akhir.y, th: arahKe(akhir.x - prev.x, akhir.y - prev.y) };
-    if (fisika) hitungRencana(list);
-    tampilPesan('Tujuan dipasang');
-}
-
-function resetGerak() {
-    kapal.target = null;
-    kapal.rute = [];
-    kapal.seg = 0;
-    kapal.mengerem = false;
-    kapal.remPenuh = false;
-    kapal.mode = 'diam';
-    kapal.vPuncak = 0;
-    kapal.aRemTeori = 0;
-    kapal.aRemUkur = 0;
-    kapal.aRemPakai = 0;
-    kapal.jarakRem = 0;
-    kapal.titikMulaiRem = null;
-}
-
-// ==========================================
-// 9. KAMERA DAN SENTUHAN KAPAL
-// ==========================================
-function dekatKapal(p) {
-    return Math.hypot(p.x - sx(kapal.x), p.y - sy(kapal.y)) < RADIUS_SENTUH_KAPAL;
-}
-
-function dekatUjung(p) {
-    if (!kapal.target) return false;
-    return Math.hypot(p.x - sx(kapal.target.x), p.y - sy(kapal.target.y)) < UJUNG_SENTUH;
-}
-
-function pusatKamera() {
-    kameraBebas = false;
-    kamera.x = kapal.x;
-    kamera.y = kapal.y;
-    tampilPesan('Kamera ke kapal');
-}
-
-// Bayangan titik henti: transparan saat dekat, penuh saat jauh
-function alphaBayangan() {
-    const jarak = dist(kapal, kapal.target);
-    const f = clamp((jarak - BAYANGAN_JARAK_DEKAT) / (BAYANGAN_JARAK_JAUH - BAYANGAN_JARAK_DEKAT), 0, 1);
-    return BAYANGAN_ALPHA * f;
-}
-
-// Garis tepi kapal: hanya kontur luar, dibuat SEKALI saat kapal dimuat.
-// Caranya: siluet kapal dibuat dari sel, diperbesar ke segala arah, lalu bagian dalamnya dihapus.
-function buatGarisTepi() {
-    garisTepi = null;
-    if (!fisika) return;
-    const f = fisika;
-    const semua = [];
-    let minI = Infinity, minJ = Infinity, maksI = -Infinity, maksJ = -Infinity;
-    for (const c of comps) {
-        for (const [i, j] of cellAbs(c)) {
-            semua.push([i, j]);
-            if (i < minI) minI = i;
-            if (j < minJ) minJ = j;
-            if (i > maksI) maksI = i;
-            if (j > maksJ) maksJ = j;
-        }
-    }
-    if (semua.length === 0) return;
-
-    const pad = TEBAL_TEPI;
-    const lebar = (maksI - minI + 1) * C + pad * 2;
-    const tinggi = (maksJ - minJ + 1) * C + pad * 2;
-
-    // Siluet solid
-    const siluet = document.createElement('canvas');
-    siluet.width = lebar; siluet.height = tinggi;
-    const gs = siluet.getContext('2d');
-    gs.fillStyle = '#fde68a';
-    for (const [i, j] of semua) gs.fillRect(pad + (i - minI) * C, pad + (j - minJ) * C, C, C);
-
-    // Siluet diperbesar ke 16 arah, lalu bagian dalam (siluet asli) dihapus
-    const tepi = document.createElement('canvas');
-    tepi.width = lebar; tepi.height = tinggi;
-    const gt = tepi.getContext('2d');
-    for (let k = 0; k < 16; k++) {
-        const a = k / 16 * 2 * Math.PI;
-        gt.drawImage(siluet, Math.cos(a) * pad, Math.sin(a) * pad);
-    }
-    gt.globalCompositeOperation = 'destination-out';
-    gt.drawImage(siluet, 0, 0);
-
-    // Posisi di dunia, sama dengan cara sel digambar (relatif COM)
-    garisTepi = {
-        img: tepi,
-        x: minI * C - f.cmx - pad,
-        y: minJ * C - f.cmy - pad
-    };
-}
-
-// ==========================================
-// 10. GAMBAR
-// ==========================================
-function gambarGrid() {
-    const step = 160;
-    const x0 = Math.floor(dariSX(0) / step) * step, x1 = dariSX(W);
-    const y0 = Math.floor(dariSY(0) / step) * step, y1 = dariSY(H);
-    ctx.save();
-    ctx.strokeStyle = 'rgba(120,130,160,0.10)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = x0; x <= x1; x += step) { ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), H); }
-    for (let y = y0; y <= y1; y += step) { ctx.moveTo(0, sy(y)); ctx.lineTo(W, sy(y)); }
-    ctx.stroke();
-    ctx.restore();
-}
-
-// Pita: garis tebal selebar kanvas kapal. Lebarnya ikut zoom.
-function gambarPita(list, warna) {
-    if (!list || list.length < 2) return;
-    ctx.save();
-    ctx.strokeStyle = warna;
-    ctx.globalAlpha = PITA_ALPHA;
-    ctx.lineWidth = LEBAR_PITA * kamera.s;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    list.forEach((p, i) => { const X = sx(p.x), Y = sy(p.y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
-    ctx.stroke();
-    ctx.restore();
-}
-
-// Tanda titik mulai rem di pita (hanya saat rute aktif)
-function gambarTandaRem() {
-    if (!kapal.target || !kapal.titikMulaiRem) return;
-    const X = sx(kapal.titikMulaiRem.x), Y = sy(kapal.titikMulaiRem.y);
-    ctx.save();
-    ctx.fillStyle = 'rgba(251,146,60,0.9)';
-    ctx.beginPath();
-    ctx.arc(X, Y, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.font = '12px monospace';
-    ctx.fillStyle = '#fdba74';
-    ctx.fillText('rem', X + 9, Y - 6);
-    ctx.restore();
-}
-
-function gambarJalur() {
-    if (!fisika) return;
-    if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
-        gambarPita(previewList(), 'rgba(147,197,253,1)');
+// Salin Desain: membaca daftar dari repo, menggabungkan desain baru, lalu menyajikan daftar lengkap
+function salinDesain() {
+    if (!siapAset) return;
+    if (!comps.some(c => !c.permanen)) {
+        tampilPesan('Belum ada komponen untuk disalin');
         return;
     }
-    if (kapal.target && kapal.rute.length >= 2) {
-        gambarPita(sisaRuteDepan(), 'rgba(253,224,71,1)');
-        gambarTandaRem();
-    }
-}
+    const inputNama = (prompt('Nama desain (kosongkan untuk nama otomatis):', '') || '').trim();
 
-// Api pendorong: hanya bagian piksel yang aktif, dipotong dari bawah
-// supaya pangkal api tetap di nozzle. Utama dan samping memakai kotak masing-masing.
-// Dipanggil di dalam transformasi kapal, jadi koordinatnya dalam satuan dunia.
-function gambarApi(f, waktu) {
-    const img = gbr.efek;
-    if (!img || !efekBox) return;
-    f.th.forEach((t, i) => {
-        const intensitas = clamp(t.t, 0, 1);
-        if (intensitas < 0.02) return;
-        const box = t.tipe === 'utama' ? efekBox.utama : efekBox.samping;
-        const fraksi = clamp(0.1 + 0.9 * intensitas, 0.1, 1);
-        const nyalaKecil = clamp(0.9 + 0.1 * Math.sin(waktu * 0.02 + i), 0.8, 1);
-        const kedip = clamp(0.8 + 0.1 * Math.sin(waktu * 0.03) + 0.1 * Math.sin(waktu * 0.047 + i * 1.7), 0.6, 1);
-        const goyang = Math.sin(waktu * 0.015 + i * 0.5) * 0.4;
-        const rot = Math.sin(waktu * 0.02 + i) * (0.7 * Math.PI / 180);
-        const lebarTampil = t.tipe === 'utama' ? 28 : 14;
-        const skala = lebarTampil / box.w;
-        const tinggiSumber = box.h * fraksi * nyalaKecil;
-        const sy0 = box.y + box.h - tinggiSumber;
-        const tinggiTampil = tinggiSumber * skala;
+    bacaDaftarRepo().then(h => {
+        // Galat yang membuat daftar tidak aman ditimpa: berhenti dan jelaskan
+        if (h.kind === 'json' || h.kind === 'format' || h.kind === 'http') {
+            bukaInfo('Salin Desain', pesanDaftar(h.kind, h.status) + ' Desain tidak disalin supaya daftar lama tidak tertimpa.');
+            return;
+        }
 
-        ctx.save();
-        ctx.globalAlpha = 0.9 * kedip * intensitas;
-        ctx.translate(t.ax, t.ay);
-        ctx.rotate(Math.atan2(-t.ex, t.ey) + rot);
-        ctx.drawImage(img, box.x, sy0, box.w, tinggiSumber,
-                      -lebarTampil / 2 + goyang, 0, lebarTampil, tinggiTampil);
-        ctx.restore();
+        let list = [];
+        let catatan = '';
+        let namaFile = FILE_DAFTAR;
+        let hanyaSatu = false;
+
+        if (h.kind === 'ok') {
+            list = h.desain.filter(d => !validasiDesain(d));
+            const dilewati = h.desain.length - list.length;
+            if (dilewati > 0) catatan = dilewati + ' desain lama di daftar tidak valid dan tidak ikut disalin.';
+        } else if (h.kind === 'tidak_ada') {
+            catatan = 'Daftar baru dibuat karena daftar-kapal.json belum ada.';
+        } else {
+            // offline atau game dibuka dari file: hanya desain ini yang bisa disalin
+            hanyaSatu = true;
+            namaFile = 'desain-baru.json';
+            catatan = pesanDaftar(h.kind) + ' Hanya desain ini yang disalin. Jangan unggah file ini sebagai daftar-kapal.json.';
+        }
+
+        const nama = inputNama || namaOtomatis(list);
+        const desainBaru = bentukDesain(nama);
+        const idx = list.findIndex(d => d.nama === nama);
+        let info;
+        if (hanyaSatu) {
+            list = [desainBaru];
+            info = 'Desain "' + nama + '" siap disalin.';
+        } else {
+            if (idx >= 0) { list[idx] = desainBaru; info = 'Desain "' + nama + '" menggantikan yang lama.'; }
+            else { list.push(desainBaru); info = 'Desain "' + nama + '" ditambahkan.'; }
+            info += ' Daftar berisi ' + list.length + ' desain.';
+        }
+
+        const teks = JSON.stringify({ versi: VERSI_DAFTAR, desain: list }, null, 2);
+
+        const k = document.createElement('div');
+        k.className = 'kolom';
+        k.appendChild(paragraf(info));
+        if (catatan) k.appendChild(paragraf(catatan));
+        k.appendChild(tombolModal(hanyaSatu ? 'Unduh desain-baru.json' : 'Unduh ' + FILE_DAFTAR, () => {
+            tutupModal();
+            unduhFile(namaFile, teks);
+        }));
+        k.appendChild(tombolModal('Salin teks', () => { tutupModal(); salinTeks(teks); }));
+        k.appendChild(tombolModal('Batal', tutupModal));
+        bukaModal('Salin Desain', k);
     });
 }
 
-// Gambar kapal di posisi (x, y) = COM, dengan rotasi th. Dipakai untuk kapal asli dan bayangan.
-function gambarKapalPada(x, y, th, alpha, sorot, efek) {
-    if (!fisika) return;
-    const f = fisika;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(sx(x), sy(y));
-    ctx.scale(kamera.s, kamera.s);
-    ctx.rotate(th);
-    ctx.imageSmoothingEnabled = false;
+function bukaImpor() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(paragraf('Pilih file .json dari HP:'));
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.addEventListener('change', () => {
+        const f = input.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => importTeks(String(r.result));
+        r.readAsText(f);
+    });
+    k.appendChild(input);
+    k.appendChild(paragraf('atau tempel teks desain atau daftar:'));
+    const ta = document.createElement('textarea');
+    ta.rows = 6;
+    k.appendChild(ta);
+    k.appendChild(tombolModal('Muat teks', () => importTeks(ta.value)));
+    k.appendChild(tombolModal('Batal', tutupModal));
+    bukaModal('Impor Desain', k);
+}
 
-    for (const c of comps) {
-        const s = sh(c);
-        ctx.drawImage(s.canvas, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C);
+// Impor bisa berupa satu desain, atau daftar lengkap (yang punya kunci "desain")
+function importTeks(teks) {
+    let obj;
+    try { obj = JSON.parse(teks); }
+    catch (e) { tutupModal(); tampilPesan('Teks bukan JSON yang valid'); return; }
+
+    if (obj && Array.isArray(obj.desain)) {
+        tutupModal();
+        const list = obj.desain.filter(d => !validasiDesain(d));
+        if (list.length === 0) { tampilPesan('Tidak ada desain yang valid di dalam daftar'); return; }
+        bukaPilihDaftar(list, 'Pilih desain dari file');
+        return;
     }
 
-    // Garis tepi: satu gambar, bukan per sel
-    if (sorot && garisTepi) ctx.drawImage(garisTepi.img, garisTepi.x, garisTepi.y);
+    const galat = validasiDesain(obj);
+    tutupModal();
+    if (galat) { tampilPesan(galat); return; }
+    muatDesain(obj);
+}
 
-    if (efek) gambarApi(f, performance.now());
+// Memuat desain: ganti tema bila perlu, lalu tempatkan komponen
+function muatDesain(d) {
+    if (comps.some(c => !c.permanen) && !confirm('Ganti desain sekarang?')) return;
+    if (d.tema === temaId && siapAset) {
+        riwayat = [];
+        comps = [];
+        pasangPermanen();
+        keBangun();
+        tempatkanDesain(d);
+    } else {
+        muatTema(d.tema).then(() => {
+            if (!siapAset) return;
+            keBangun();
+            tempatkanDesain(d);
+        });
+    }
+}
+
+// Mengubah satu entri bentuk menjadi data yang siap dicek. Null kalau rusak.
+function normalBentuk(e, bolehSel) {
+    if (!e || typeof e !== 'object') return null;
+    if (!T.bentuk.includes(e.id) || !bentuk[e.id] || !bentuk[e.id].rot) return null;
+    if (e.id === 'sel16x16' && !bolehSel) return null;
+    if (!Number.isInteger(e.x) || !Number.isInteger(e.y)) return null;
+    const rot = Number.isInteger(e.rot) ? ((e.rot % 4) + 4) % 4 : 0;
+    return { id: e.id, ox: e.x, oy: e.y, rot, cermin: e.cermin === true };
+}
+
+// Seluruh bangunan dicek sekaligus: tidak ada sel bertabrakan, semua di dalam area, dan aturan terpenuhi
+function sepenuhnyaValid(list) {
+    const seen = new Set();
+    for (const c of list) {
+        for (const [i, j] of selAbsolut(c)) {
+            if (!dalam(i, j)) return false;
+            const k = kunci(i, j);
+            if (seen.has(k)) return false;
+            seen.add(k);
+        }
+    }
+    return cekSisaValid(list);
+}
+
+function pesanHasilImpor(masuk, lewat) {
+    if (lewat > 0) tampilPesan('Dimuat ' + masuk + ' bagian, ' + lewat + ' dilewati karena tidak valid');
+    else tampilPesan('Desain dimuat: ' + masuk + ' bagian', PESAN_MS, '#86efac');
+}
+
+// Mengisi kanvas dari desain. Semua bagian dicoba masuk bersama dulu, supaya bentuk besar
+// yang tersambung lewat sel 1x1 tidak dianggap menggantung. Kalau gagal, dicoba satu per satu.
+function tempatkanDesain(d) {
+    const v1 = d.versi === 1;
+    const hasilParse = (v1 ? (d.komponen || []) : (d.bentuk || [])).map(e => normalBentuk(e, v1));
+    const bentukSemua = hasilParse.filter(Boolean);
+    let lewat = hasilParse.length - bentukSemua.length;
+
+    // Sel 1x1 dan ruang kosong dari baris (versi 2)
+    const selSemua = [];
+    if (!v1 && Array.isArray(d.baris)) {
+        if (d.baris.length !== AREA) {
+            lewat += AREA;
+        } else {
+            for (let j = 0; j < AREA; j++) {
+                const baris = urai(d.baris[j]);
+                if (!baris) { lewat++; continue; }
+                for (let i = 0; i < AREA; i++) {
+                    if (baris[i] && !occ.has(kunci(i, j))) {
+                        selSemua.push({ id: 'sel16x16', ox: i, oy: j, rot: 0, flip: false, gid: null });
+                    }
+                }
+            }
+            // Sel berpasangan cermin disambungkan lagi, supaya hapus ikut menghapus pasangannya
+            if (d.cermin === true) {
+                const peta = new Map();
+                for (const c of selSemua) peta.set(kunci(c.ox, c.oy), c);
+                for (const c of selSemua) {
+                    if (c.gid != null) continue;
+                    const m = peta.get(kunci(AREA - 1 - c.ox, c.oy));
+                    if (m && m !== c && m.gid == null) {
+                        const g = gidBaru();
+                        c.gid = g;
+                        m.gid = g;
+                    }
+                }
+            }
+        }
+    }
+
+    // Bentuk besar dibuat menjadi grup (termasuk pasangan cermin)
+    const grupList = bentukSemua.map(e => {
+        const grup = (!v1 && e.cermin)
+            ? buatGrup(e.id, e.ox, e.oy, e.rot, true)
+            : [{ id: e.id, ox: e.ox, oy: e.oy, rot: e.rot, flip: v1 && e.cermin, gid: null }];
+        const g = grup.length > 1 ? gidBaru() : null;
+        grup.forEach(x => { x.gid = g; });
+        return grup;
+    });
+
+    // 1. Coba masukkan semuanya sekaligus
+    const dasar = comps.slice();                 // hanya bagian permanen
+    let semua = dasar.slice();
+    for (const grup of grupList) semua = semua.concat(grup);
+    semua = semua.concat(selSemua);
+
+    if (sepenuhnyaValid(semua)) {
+        comps = semua;
+        bangunOcc();
+        pesanHasilImpor(grupList.length + selSemua.length, lewat);
+        return;
+    }
+
+    // 2. Ada yang tidak valid: masukkan satu per satu, diulang sampai tidak ada lagi yang bisa masuk
+    comps = dasar;
+    bangunOcc();
+    let masuk = 0;
+    let sisaGrup = grupList.slice();
+    let sisaSel = selSemua.slice();
+    let progres = true;
+    while (progres) {
+        progres = false;
+        const belumGrup = [];
+        for (const grup of sisaGrup) {
+            if (validasiKandidat(grup)) { belumGrup.push(grup); continue; }
+            comps.push(...grup);
+            bangunOcc();
+            masuk++;
+            progres = true;
+        }
+        sisaGrup = belumGrup;
+
+        const belumSel = [];
+        for (const k of sisaSel) {
+            if (validasiKandidat([k])) { belumSel.push(k); continue; }
+            comps.push(k);
+            bangunOcc();
+            masuk++;
+            progres = true;
+        }
+        sisaSel = belumSel;
+    }
+    lewat += sisaGrup.length + sisaSel.length;
+    pesanHasilImpor(masuk, lewat);
+}
+
+// ==========================================
+// 11. DAFTAR KAPAL
+// ==========================================
+// Menampilkan daftar desain untuk dipilih. Dipakai oleh Daftar Kapal dan impor file daftar.
+function bukaPilihDaftar(list, judul) {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    for (const d of list) {
+        const tema = TEMA[d.tema] ? TEMA[d.tema].nama : d.tema;
+        k.appendChild(tombolModal(d.nama + ' (' + tema + ')', () => {
+            tutupModal();
+            muatDesain(d);
+        }));
+    }
+    k.appendChild(tombolModal('Tutup', tutupModal));
+    bukaModal(judul, k);
+}
+
+function fetchDaftar() {
+    return bacaDaftarRepo().then(h => {
+        if (h.kind === 'ok') {
+            daftarDesain = h.desain.filter(d => !validasiDesain(d));
+            daftarGalat = '';
+        } else {
+            daftarDesain = [];
+            daftarGalat = pesanDaftar(h.kind, h.status);
+        }
+    });
+}
+
+function bukaDaftar() {
+    const k = document.createElement('div');
+    k.className = 'kolom';
+    k.appendChild(paragraf('Memuat daftar...'));
+    bukaModal('Daftar Kapal', k);
+    fetchDaftar().then(() => {
+        if (daftarGalat) {
+            bukaInfo('Daftar Kapal', daftarGalat);
+        } else if (daftarDesain.length === 0) {
+            bukaInfo('Daftar Kapal', 'Belum ada desain di ' + FILE_DAFTAR + '.');
+        } else {
+            bukaPilihDaftar(daftarDesain, 'Daftar Kapal');
+        }
+    });
+}
+
+// ==========================================
+// 12. MUAT TEMA
+// ==========================================
+function muatTema(id) {
+    const tok = ++muatTok;
+    temaId = id;
+    T = TEMA[id];
+    setArea();
+    siapAset = false;
+    galatAset = '';
+    comps = [];
+    occ = new Map();
+    riwayat = [];
+    alat = null;
+    aksi = null;
+    holoSampai = 0;
+    pesanSementara = null;
+    ptrs.clear();
+    pinch = null;
+    mode = 'bangun';
+    segarkanUI();
+
+    const hasil = {};
+    return Promise.all(Object.entries(T.file).map(([k, f]) => muatBentuk(hasil, k, f))).then(() => {
+        if (tok !== muatTok) return;
+        bentuk = hasil;
+        const galat = Object.values(bentuk).find(b => b.galat);
+        if (galat) { galatAset = galat.galat; buildBilah(); segarkanUI(); return; }
+        pasangPermanen();
+        fitBuild();
+        siapAset = true;
+        buildBilah();
+        segarkanUI();
+    });
+}
+
+// ==========================================
+// 13. BILAH TOMBOL
+// ==========================================
+function buildBilah() {
+    bilah.innerHTML = '';
+    tombolDom = {};
+    const daftar = [
+        { id: 'geser', label: 'Geser', aksi: () => { alat = null; aksi = null; } },
+        { id: 'bentuk', label: 'Bentuk', aksi: bukaPanelBentuk },
+        { id: 'putar', label: '↻ Putar', aksi: putarSiap },
+        { id: 'hapus', label: 'Hapus', aksi: () => pilihAlat('hapus') },
+        { id: 'undo', label: 'Undo', aksi: undo }
+    ];
+    for (const t of daftar) {
+        const b = document.createElement('button');
+        b.textContent = t.label;
+        b.addEventListener('click', () => { t.aksi(); perbaruiTombol(); });
+        tombolDom[t.id] = b;
+        bilah.appendChild(b);
+    }
+    perbaruiTombol();
+}
+
+function perbaruiTombol() {
+    if (!tombolDom.geser) return;
+    const adaBentuk = T.bentuk.includes(alat);
+    tombolDom.geser.classList.toggle('aktif', alat === null);
+    tombolDom.bentuk.classList.toggle('aktif', adaBentuk);
+    tombolDom.bentuk.textContent = adaBentuk ? (NAMA[alat] || alat) : 'Bentuk';
+    tombolDom.hapus.classList.toggle('aktif', alat === 'hapus');
+    tombolDom.putar.disabled = !adaBentuk;
+}
+
+function buatZoom() {
+    const z = document.getElementById('zoom');
+    z.appendChild(tombolModal('+', () => ubahZoom(1)));
+    z.appendChild(tombolModal('−', () => ubahZoom(-1)));
+}
+
+tombolMode.addEventListener('click', () => {
+    if (mode === 'bangun') {
+        mode = 'uji';
+        alat = null;
+        aksi = null;
+        holoSampai = 0;
+        fitUji();
+        segarkanUI();
+    } else {
+        keBangun();
+    }
+});
+tombolMenu.addEventListener('click', bukaMenu);
+tombolSalin.addEventListener('click', salinDesain);
+btnGrid.addEventListener('click', () => { gridOn = !gridOn; segarkanOpsi(); });
+btnCermin.addEventListener('click', () => { cerminOn = !cerminOn; segarkanOpsi(); });
+
+// ==========================================
+// 14. GAMBAR
+// ==========================================
+function gambarShape(s, ox, oy, alpha) {
+    const k = kotakLayar(ox, oy, s.w, s.h);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(s.canvas, k.x, k.y, k.w, k.h);
     ctx.restore();
 }
 
-function gambarBayangan() {
-    if (!fisika) return;
-    // Pratinjau saat sedang menggambar rute
-    if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
-        const list = previewList();
-        const last = list[list.length - 1];
-        const prev = list[list.length - 2];
-        const jauhDariPrev = dist(last, prev) > 0.5;
-        const th = jauhDariPrev ? arahKe(last.x - prev.x, last.y - prev.y) : kapal.th;
-        gambarKapalPada(last.x, last.y, th, BAYANGAN_ALPHA, false, false);
+function gambarComp(c, alpha) {
+    gambarShape(sh(c), c.ox, c.oy, alpha);
+}
+
+function gambarKisi() {
+    const sel = C * kamera.skala;
+    if (sel < 4) return;
+    const iK = Math.max(0, Math.floor(dariSX(0) / C));
+    const iA = Math.min(AREA, Math.ceil(dariSX(W) / C));
+    const jA = Math.max(0, Math.floor(dariSY(0) / C));
+    const jB = Math.min(AREA, Math.ceil(dariSY(H) / C));
+    ctx.save();
+    ctx.strokeStyle = 'rgba(120,130,160,0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = iK; i <= iA; i++) {
+        const x = Math.round(toSX(i * C)) + 0.5;
+        ctx.moveTo(x, 0); ctx.lineTo(x, H);
     }
-    // Titik henti yang sudah dipasang
-    if (kapal.target) {
-        gambarKapalPada(kapal.target.x, kapal.target.y, kapal.target.th, alphaBayangan(), false, false);
+    for (let j = jA; j <= jB; j++) {
+        const y = Math.round(toSY(j * C)) + 0.5;
+        ctx.moveTo(0, y); ctx.lineTo(W, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+}
+
+function gambarBatas() {
+    const k = kotakLayar(0, 0, AREA, AREA);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(253,224,71,0.6)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(k.x + 0.5, k.y + 0.5, k.w, k.h);
+    ctx.restore();
+}
+
+// Garis tengah sebagai sumbu cermin, hanya saat cermin menyala
+function gambarSumbuCermin() {
+    if (!cerminOn) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(253,224,71,0.5)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    const x = Math.round(toSX(PX_AREA / 2)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, toSY(0));
+    ctx.lineTo(x, toSY(PX_AREA));
+    ctx.stroke();
+    ctx.restore();
+}
+
+// Bayangan saat menaruh. Semua bagian dalam grup ditampilkan, merah kalau tidak bisa ditaruh.
+function gambarGhost() {
+    const g = statusGhost();
+    if (!g) return;
+    const warna = g.alasan ? WARNA_GAGAL : WARNA_OK;
+    for (const c of g.grup) {
+        const s = sh(c);
+        gambarShape(s, c.ox, c.oy, 0.6);
+        ctx.save();
+        ctx.fillStyle = warna;
+        for (const [x, y] of s.cells) {
+            const k = kotakLayar(c.ox + x, c.oy + y, 1, 1);
+            ctx.fillRect(k.x, k.y, k.w, k.h);
+        }
+        ctx.restore();
     }
 }
 
-function gambarKapal() {
-    if (!fisika) return;
-    const sorot = kapalDisorot || (ptr && ptr.aksi === 'tunggu');
-    gambarKapalPada(kapal.x, kapal.y, kapal.th, 1, sorot, true);
+// Hologram 2 detik setelah diputar. Hilang saat mulai menaruh.
+function gambarHologram(now) {
+    if (now > holoSampai || !holoAlat || aksi === 'tempat') return;
+    const pos = holoPos || { i: PUSAT, j: PUSAT };
+    const { ox, oy } = anchor(holoAlat, pos, rotSiap);
+    const s = bentuk[holoAlat].rot[rotSiap];
+    ctx.save();
+    ctx.globalAlpha = 0.45 + 0.2 * Math.sin(now * 0.012);
+    ctx.filter = 'hue-rotate(160deg) brightness(1.4)';
+    const k = kotakLayar(ox, oy, s.w, s.h);
+    ctx.drawImage(s.canvas, k.x, k.y, k.w, k.h);
+    ctx.restore();
 }
 
 function gambarHUD() {
-    const baris = [];
-    if (!fisika) {
-        baris.push('Belum ada kapal. Tekan Pilih Kapal.');
-    } else {
-        const v = Math.hypot(kapal.vx, kapal.vy);
-        const aktif = fisika.th.filter(t => t.t > 0.05).length;
-        baris.push('Kapal: ' + kapal.namaDesain);
-        baris.push('Massa: ' + Math.round(fisika.m / 1000).toLocaleString('id-ID') + ' ton');
-        baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
-        baris.push('Laju putar: ' + kapal.w.toFixed(3) + ' rad/s');
-        baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
-        baris.push('Daya: ' + (kapal.pDem / 1e9).toFixed(2) + ' / ' + (kapal.pAv / 1e9).toFixed(1) + ' GW');
-        baris.push('Pendorong aktif: ' + aktif + ' / ' + fisika.th.length);
-        baris.push('Suara: ' + Math.round(kapal.volSfx * 100) + '%');
-        baris.push('Simpangan: ' + kapal.sim.toFixed(0) + ' px');
-        if (kapal.target) {
-            const proj = proyeksiDariSeg(kapal.seg);
-            const sisa = proj ? sisaRute(proj) : dist(kapal, kapal.target);
-            const selisihArah = Math.abs(sudutSelisih(kapal.target.th, kapal.th)) * 180 / Math.PI;
-            baris.push('Pita sisa: ' + sisa.toFixed(0) + ' px');
-            baris.push('Mulai rem: ' + kapal.jarakRem.toFixed(0) + ' px sebelum tujuan');
-            baris.push('Perlambatan teori: ' + kapal.aRemTeori.toFixed(2) + ' m/s²');
-            baris.push('Perlambatan pakai: ' + kapal.aRemPakai.toFixed(2) + ' m/s²');
-            baris.push('Batas kecepatan: ' + Math.sqrt(2 * kapal.aRemPakai * Math.max(0, sisa)).toFixed(1) + ' m/s');
-            baris.push('Laju puncak rencana: ' + kapal.vPuncak.toFixed(1) + ' m/s');
-            baris.push('Mode: ' + kapal.mode);
-            baris.push('Jarak tujuan: ' + dist(kapal, kapal.target).toFixed(0) + ' px (radius ' + tolRadius().toFixed(0) + ')');
-            baris.push('Selisih arah: ' + selisihArah.toFixed(1) + '° (maks 5°)');
-        }
-        baris.push('Status: ' + (kapal.target ? 'menuju tujuan' : 'diam'));
-        baris.push('Heading: ' + ((kapal.th * 180 / Math.PI + 360) % 360).toFixed(0) + '°');
-        if (efekInfo) baris.push(efekInfo);
-    }
-    baris.push('Kamera: ' + (kameraBebas ? 'bebas (geser)' : 'ikut kapal'));
-    baris.push('Sentuh: ' + (ptr ? ptr.aksi : '-'));
-    baris.push('Titik rute: ' + kapal.rute.length);
-    if (pesan && performance.now() < pesanSampai) baris.push(pesan);
-
+    const buatan = comps.filter(c => !c.permanen).length;
+    const baris = [
+        `Tema: ${T.nama}`,
+        `Mode: ${mode === 'bangun' ? 'BUILD' : 'UJI'}`,
+        `Alat: ${alat ? (alat === 'hapus' ? 'Hapus' : (NAMA[alat] || alat)) : 'Geser'}`,
+        `Putar: ${rotSiap * 90}°`,
+        `Cermin: ${cerminOn ? 'On' : 'Off'}   Grid: ${gridOn ? 'On' : 'Off'}`,
+        `Komponen: ${buatan}`,
+        `Sel terpakai: ${occ.size}`,
+        `Area: ${AREA} x ${AREA} sel`,
+        `Zoom: ${kamera.skala.toFixed(2)}`
+    ];
+    if (galatAset) baris.push('Galat: ' + galatAset);
     ctx.save();
     ctx.font = '13px monospace';
     ctx.textAlign = 'left';
@@ -1280,363 +1423,178 @@ function gambarHUD() {
     ctx.restore();
 }
 
-function gambar() {
+function gambarStatus(now) {
+    let t = null, warna = '#fde68a';
+    const g = statusGhost();
+    if (pesanSementara && now < pesanSementara.sampai) {
+        t = pesanSementara.teks;
+        warna = pesanSementara.warna;
+    } else if (g) {
+        t = g.alasan ? 'Tidak bisa: ' + g.alasan : (g.grup.length > 1 ? 'Bisa ditaruh beserta cerminnya, lepas untuk meletakkan' : 'Bisa ditaruh, lepas untuk meletakkan');
+        warna = g.alasan ? '#fca5a5' : '#86efac';
+    } else if (alat === 'hapus') {
+        t = 'Tap atau seret di atas komponen untuk menghapus';
+    } else if (alat) {
+        t = 'Seret di kanvas untuk menaruh. Klik bentuk lagi untuk batal';
+    } else if (cerminOn) {
+        t = 'Cermin aktif. Bagian yang ditaruh ikut dicerminkan';
+    } else {
+        t = 'Seret untuk geser. Pilih bentuk untuk mulai menaruh';
+    }
+    ctx.save();
+    ctx.font = '12px monospace';
+    ctx.fillStyle = warna;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(t, W / 2, H - bilah.offsetHeight - 10);
+    ctx.restore();
+}
+
+function gambar(now) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#07080d';
     ctx.fillRect(0, 0, W, H);
-    gambarGrid();
-    gambarJalur();
-    gambarBayangan();
-    gambarKapal();
-    gambarHUD();
-}
 
-// ==========================================
-// 11. SUARA PENDORONG (Web Audio API)
-// ==========================================
-// Dua klip dijadwalkan lebih dulu dengan waktu audio yang presisi.
-// Setiap klip punya amplop: naik di awal, turun di akhir. Klip berikutnya mulai sebelum klip sekarang selesai,
-// jadi jumlah gainnya selalu 1 dan tidak ada jeda. Pergantian tidak bergantung pada frame gambar.
-// Volume utama (gVol) mengikuti daya pendorong dan jarak, dengan pelunakan.
-
-// Berkas mp3 dimuat saat halaman dibuka (tidak perlu sentuhan)
-function ambilDataSfx() {
-    fetch(SFX_SRC, { cache: 'force-cache' })
-        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
-        .then(b => { sfxData = b; })
-        .catch(err => tampilPesan('Suara gagal dimuat: ' + err.message));
-}
-
-// Dipanggil saat sentuhan pertama. AudioContext hanya boleh dibuka lewat gestur pengguna.
-function siapAudio() {
-    if (actx) {
-        if (actx.state === 'suspended') actx.resume();
+    if (!siapAset) {
+        ctx.fillStyle = '#fde68a';
+        ctx.font = '14px monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(galatAset || 'Memuat tema...', 12, 12);
         return;
     }
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) { tampilPesan('Browser ini tidak mendukung Web Audio'); return; }
-    actx = new AC();
-    gVol = actx.createGain();
-    gVol.gain.value = 0;
-    gVol.connect(actx.destination);
-    if (actx.state === 'suspended') actx.resume();
-}
 
-// Decode dilakukan sekali, setelah AudioContext dan berkas tersedia
-function pastikanBuffer() {
-    if (sfxBuf || sfxDekodeMulai || !actx || !sfxData) return;
-    sfxDekodeMulai = true;
-    actx.decodeAudioData(sfxData.slice(0))
-        .then(b => {
-            sfxBuf = b;
-            sfxJadwal = actx.currentTime + 0.05;
-        })
-        .catch(err => tampilPesan('Suara gagal didekode: ' + err.message));
-}
-
-// Jadwalkan klip berikutnya sampai SFX_JEDA_TULIS ke depan
-function jadwalkanKlip() {
-    const D = sfxBuf.duration;
-    const F = Math.min(SFX_FADE_DETIK, D / 3);
-    // Kalau tertinggal (tab sempat tidak aktif), mulai ulang dari sekarang
-    if (sfxJadwal < actx.currentTime) sfxJadwal = actx.currentTime + 0.05;
-
-    while (sfxJadwal < actx.currentTime + SFX_JEDA_TULIS) {
-        const s = sfxJadwal;
-        const src = actx.createBufferSource();
-        src.buffer = sfxBuf;
-        const g = actx.createGain();
-        g.gain.setValueAtTime(0, s);
-        g.gain.linearRampToValueAtTime(1, s + F);
-        g.gain.setValueAtTime(1, s + D - F);
-        g.gain.linearRampToValueAtTime(0, s + D);
-        src.connect(g);
-        g.connect(gVol);
-        src.start(s);
-        src.stop(s + D + 0.05);
-        src.onended = () => { src.disconnect(); g.disconnect(); };
-        sfxJadwal = s + D - F;
+    if (mode === 'bangun') {
+        const k = kotakLayar(0, 0, AREA, AREA);
+        ctx.fillStyle = 'rgba(15,18,28,0.9)';
+        ctx.fillRect(k.x, k.y, k.w, k.h);
+        if (gridOn) gambarKisi();
+    }
+    for (const c of comps) gambarComp(c, 1);
+    if (mode === 'bangun') {
+        gambarBatas();
+        gambarSumbuCermin();
+        gambarGhost();
+        gambarHologram(now);
+        gambarHUD();
+        gambarStatus(now);
     }
 }
 
-function updateSuara() {
-    // Fraksi daya: gaya yang benar-benar dipakai dibagi total gaya maksimum semua pendorong
-    let fraksiDaya = 0;
-    if (fisika && fisika.totalFmax > 0) {
-        fraksiDaya = clamp(fisika.th.reduce((s, t) => s + t.t * t.fmax, 0) / fisika.totalFmax, 0, 1);
-    }
-    const bisaBunyi = sudahSentuh && actx && fisika && fraksiDaya > SFX_DAYA_MIN;
+function gambarError() {
+    if (!galatRun) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = 'rgba(80,0,0,0.92)';
+    ctx.fillRect(0, 0, W, 36);
+    ctx.fillStyle = '#fca5a5';
+    ctx.font = '11px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('ERROR: ' + galatRun.slice(0, 60), 10, 4);
+    ctx.fillText(galatRun.slice(60, 120), 10, 19);
+    ctx.restore();
+}
 
-    if (!actx || !gVol) { kapal.volSfx = 0; return; }
-    pastikanBuffer();
-    if (!sfxBuf) { kapal.volSfx = 0; return; }
-
-    // Jarak dari kamera (sama seperti file 2)
-    const ukuranMaks = LEBAR_PITA;
-    const jarakMulai = ukuranMaks * FAKTOR_JARAK;
-    const jarakDekat = ukuranMaks * 0.5;
-    const jarakDunia = Math.hypot(kapal.x - kamera.x, kapal.y - kamera.y);
-    const jarakLayar = jarakDunia * kamera.s;
-    const faktorJarak = 1 - clamp((jarakLayar - jarakDekat) / (jarakMulai - jarakDekat), 0, 1);
-
-    // Ukuran kapal di layar: mengikuti zoom dan ukuran jenis kapal (AREA)
-    const ukuranKapalLayar = AREA * C * kamera.s;
-    const rasio = ukuranKapalLayar / Math.min(W, H);
-    const faktorUkuran = clamp((rasio - SFX_UKURAN_SENYAP) / (SFX_UKURAN_PENUH - SFX_UKURAN_SENYAP), 0, 1);
-
-    const pengaliBelok = kapal.belok ? SFX_VOLUME_SAAT_BELOK : 1;
-
-    const volTarget = bisaBunyi
-        ? clamp(SFX_VOLUME_DASAR * fraksiDaya * faktorJarak * faktorUkuran * pengaliBelok, 0, 1)
-        : 0;
-    kapal.volSfx = volTarget;
-
-    // Volume utama dilunakkan agar perubahan daya tidak terdengar patah
-    gVol.gain.setTargetAtTime(volTarget, actx.currentTime, SFX_GAIN_WAKTU);
-
-    jadwalkanKlip();
+function loop(now) {
+    try { gambar(now); }
+    catch (err) { galatRun = String(err && err.message || err); }
+    gambarError();
+    requestAnimationFrame(loop);
 }
 
 // ==========================================
-// 12. DAFTAR DAN MODAL
+// 15. INPUT KANVAS
 // ==========================================
-function bacaDaftar() {
-    if (location.protocol === 'file:') return Promise.resolve({ kind: 'file' });
-    return fetch(FILE_DAFTAR, { cache: 'no-store' })
-        .then(r => {
-            if (r.status === 404) return { kind: 'tidak_ada' };
-            if (!r.ok) return { kind: 'http', status: r.status };
-            return r.text().then(t => {
-                let o;
-                try { o = JSON.parse(t); } catch (e) { return { kind: 'json' }; }
-                if (!o || !Array.isArray(o.desain)) return { kind: 'format' };
-                return { kind: 'ok', desain: o.desain };
-            });
-        })
-        .catch(() => ({ kind: 'offline' }));
-}
-
-function pesanDaftar(h) {
-    switch (h.kind) {
-        case 'file': return 'Game dibuka dari file di HP. Buka lewat link GitHub Pages.';
-        case 'offline': return 'Daftar tidak bisa dibaca. Cek koneksi.';
-        case 'tidak_ada': return FILE_DAFTAR + ' belum ada di repo.';
-        case 'json': return FILE_DAFTAR + ' rusak: bukan JSON yang valid.';
-        case 'format': return 'Format daftar tidak sesuai: harus ada kunci "desain".';
-        case 'http': return 'Gagal membaca daftar (HTTP ' + h.status + ').';
-        default: return '';
-    }
-}
-
-const modal = document.getElementById('modal');
-const modalIsi = document.getElementById('modal-isi');
-function bukaModal(isi) {
-    modalIsi.innerHTML = '';
-    modalIsi.appendChild(isi);
-    modal.classList.remove('sembunyi');
-}
-function tutupModal() { modal.classList.add('sembunyi'); }
-function tombol(label, fn) {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.addEventListener('click', fn);
-    return b;
-}
-function paragraf(t) {
-    const p = document.createElement('p');
-    p.textContent = t;
-    p.style.margin = '0';
-    return p;
-}
-modal.addEventListener('click', e => { if (e.target === modal) tutupModal(); });
-
-function bukaPilihKapal() {
-    const k = document.createElement('div');
-    k.className = 'kolom';
-    k.appendChild(paragraf('Memuat daftar...'));
-    bukaModal(k);
-    bacaDaftar().then(h => {
-        k.innerHTML = '';
-        if (h.kind !== 'ok') {
-            k.appendChild(paragraf(pesanDaftar(h)));
-        } else {
-            const daftar = h.desain.filter(d => d && d.versi === 2 && d.tema === 'kruiser');
-            if (daftar.length === 0) k.appendChild(paragraf('Belum ada desain kruiser di ' + FILE_DAFTAR + '.'));
-            for (const d of daftar) {
-                k.appendChild(tombol(d.nama || '(tanpa nama)', () => { tutupModal(); muatDesain(d); }));
-            }
-        }
-        k.appendChild(tombol('Tutup', tutupModal));
-    });
-}
-
-function muatDesain(d) {
-    const hasil = bentukDariDesain(d);
-    if (hasil.list.length === 0) { tampilPesan('Desain kosong atau tidak valid'); return; }
-    comps = hasil.list;
-    hitungFisika();
-    buatGarisTepi();
-    kapal.x = fisika.cmx;
-    kapal.y = fisika.cmy;
-    kapal.vx = 0; kapal.vy = 0; kapal.th = 0; kapal.w = 0;
-    resetGerak();
-    kapal.namaDesain = d.nama || '';
-    kapal.Fx = 0; kapal.Fy = 0;
-    kapal.pDem = 0; kapal.pAv = fisika.nInti * DAYA_SEL;
-    kapal.sim = 0;
-    kapal.volSfx = 0;
-    kameraBebas = false;   // kapal baru dimuat: kamera kembali mengikuti kapal
-    kapalDisorot = false;
-    tampilPesan('Dimuat ' + comps.length + ' bagian' + (hasil.galat ? ', ' + hasil.galat + ' dilewati' : ''));
-}
-
-// ==========================================
-// 13. INPUT
-// ==========================================
-// Satu jari saja. Jari kedua diabaikan (cubit-zoom ditunda).
-canvas.addEventListener('pointerdown', aman('pointerdown', e => {
+kanvas.addEventListener('pointerdown', e => {
     e.preventDefault();
-    sudahSentuh = true;
-    siapAudio();   // harus di dalam gestur pengguna
-    if (ptr) return;
+    kanvas.setPointerCapture(e.pointerId);
     const p = posisi(e);
-    canvas.setPointerCapture(e.pointerId);
-    const pt = { id: e.pointerId, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, aksi: 'pan', timer: null };
-    ptr = pt;
+    ptrs.set(e.pointerId, { x: p.x, y: p.y, sx: p.x, sy: p.y, moved: false });
+    kursor = selDari(p.x, p.y);
 
-    if (fisika && dekatUjung(p)) {
-        // Ujung rute: seret langsung untuk menyambung, tanpa tahan
-        pt.aksi = 'sambung';
-        draftPts = [{ x: kapal.target.x, y: kapal.target.y }];
-    } else if (fisika && dekatKapal(p)) {
-        // Kapal: tap = sorot. Tahan HOLD_MS lalu seret = gambar rute.
-        pt.aksi = 'tunggu';
-        pt.timer = setTimeout(() => {
-            if (ptr === pt && pt.aksi === 'tunggu') {
-                pt.aksi = 'rute';
-                draftPts = [{ x: kapal.x, y: kapal.y }];
-                tampilPesan('Seret ke tujuan');
-            }
-        }, HOLD_MS);
+    if (ptrs.size >= 2) {
+        aksi = 'pinch';
+        const [a, b] = [...ptrs.values()];
+        pinch = { jarak: Math.hypot(a.x - b.x, a.y - b.y), skala: kamera.skala };
+        return;
     }
-    // Selain itu: pan
-}));
+    if (!siapAset) return;
 
-canvas.addEventListener('pointermove', aman('pointermove', e => {
-    if (!ptr || ptr.id !== e.pointerId) return;
-    e.preventDefault();
+    if (mode === 'bangun' && alat === 'hapus') {
+        aksi = 'hapus';
+        sudahSnap = false;
+        terakhirSel = kursor;
+        hapusDi(kursor.i, kursor.j);
+    } else if (mode === 'bangun' && alat) {
+        aksi = 'tempat';
+        holoSampai = 0;
+    } else {
+        aksi = 'pan';
+    }
+});
+
+kanvas.addEventListener('pointermove', e => {
     const p = posisi(e);
-    const dx = p.x - ptr.lx, dy = p.y - ptr.ly;
-
-    if (!ptr.moved && Math.hypot(p.x - ptr.sx, p.y - ptr.sy) > GESER_MIN) {
-        ptr.moved = true;
-        if (ptr.aksi === 'tunggu') {
-            // Digeser sebelum ditahan: dianggap geser kamera, bukan rute
-            clearTimeout(ptr.timer);
-            ptr.aksi = 'pan';
-            kapalDisorot = false;
-        }
-        if (ptr.aksi === 'pan') kameraBebas = true;
-    }
-
-    if (ptr.aksi === 'pan') {
-        kamera.x -= dx / kamera.s;
-        kamera.y -= dy / kamera.s;
-    } else if (ptr.aksi === 'rute' || ptr.aksi === 'sambung') {
-        const w = { x: dariSX(p.x), y: dariSY(p.y) };
-        const last = draftPts[draftPts.length - 1];
-        if (Math.hypot(w.x - last.x, w.y - last.y) >= JALUR_STEP / kamera.s) draftPts.push(w);
-    }
-    ptr.lx = p.x; ptr.ly = p.y;
-}));
-
-canvas.addEventListener('pointerup', aman('pointerup', e => {
-    if (!ptr || ptr.id !== e.pointerId) return;
-    clearTimeout(ptr.timer);
-    if (ptr.aksi === 'tunggu') {
-        // Tap singkat di kapal: nyalakan atau matikan sorot
-        if (!ptr.moved) {
-            kapalDisorot = !kapalDisorot;
-            tampilPesan(kapalDisorot ? 'Kapal disorot' : 'Sorotan dilepas');
-        }
-    } else if (ptr.aksi === 'rute' || ptr.aksi === 'sambung') {
-        if (draftPts.length >= 2) kunciJalur();
-    } else if (ptr.aksi === 'pan') {
-        // Tap di area kosong: lepas sorot
-        if (!ptr.moved) kapalDisorot = false;
-    }
-    draftPts = [];
-    ptr = null;
-}));
-
-canvas.addEventListener('pointercancel', aman('pointercancel', e => {
-    if (ptr && ptr.id === e.pointerId) {
-        clearTimeout(ptr.timer);
-        ptr = null;
-        draftPts = [];
-    }
-}));
-
-canvas.addEventListener('wheel', e => {
+    kursor = selDari(p.x, p.y);
+    const info = ptrs.get(e.pointerId);
+    if (!info) return;
     e.preventDefault();
-    kamera.s = clamp(kamera.s * (e.deltaY < 0 ? ZOOM_LANGKAH : 1 / ZOOM_LANGKAH), ZOOM_MIN, ZOOM_MAKS);
+
+    const dx = p.x - info.x, dy = p.y - info.y;
+    if (Math.hypot(p.x - info.sx, p.y - info.sy) > 6) info.moved = true;
+    info.x = p.x; info.y = p.y;
+
+    if (aksi === 'pinch' && ptrs.size === 2) {
+        const [a, b] = [...ptrs.values()];
+        kamera.skala = clamp(pinch.skala * Math.hypot(a.x - b.x, a.y - b.y) / pinch.jarak, ZOOM_MIN, ZOOM_MAKS);
+    } else if (aksi === 'hapus') {
+        if (terakhirSel) sapuGaris(terakhirSel, kursor);
+        terakhirSel = kursor;
+    } else if (aksi === 'pan' && ptrs.size === 1) {
+        kamera.x -= dx / kamera.skala;
+        kamera.y -= dy / kamera.skala;
+    }
+});
+
+function lepas(e, batal) {
+    if (!ptrs.has(e.pointerId)) return;
+    const p = posisi(e);
+    ptrs.delete(e.pointerId);
+    if (ptrs.size > 0) return;
+
+    if (aksi === 'tempat' && !batal && alat) {
+        const pos = selDari(p.x, p.y);
+        const { ox, oy } = anchor(alat, pos, rotSiap);
+        taruhGrup(buatGrup(alat, ox, oy, rotSiap));
+    }
+    aksi = null;
+    pinch = null;
+    terakhirSel = null;
+}
+kanvas.addEventListener('pointerup', e => lepas(e, false));
+kanvas.addEventListener('pointercancel', e => lepas(e, true));
+
+kanvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    ubahZoom(e.deltaY < 0 ? 1 : -1);
 }, { passive: false });
 
-document.getElementById('btn-pilih').addEventListener('click', bukaPilihKapal);
-document.getElementById('btn-berhenti').addEventListener('click', () => {
-    resetGerak();
-    tampilPesan('Berhenti');
-});
-document.getElementById('btn-pusat').addEventListener('click', pusatKamera);
-document.getElementById('btn-zin').addEventListener('click', () => {
-    kamera.s = clamp(kamera.s * ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
-});
-document.getElementById('btn-zout').addEventListener('click', () => {
-    kamera.s = clamp(kamera.s / ZOOM_LANGKAH, ZOOM_MIN, ZOOM_MAKS);
-});
-
 // ==========================================
-// 14. LOOP DAN MULAI
+// 16. MULAI
 // ==========================================
-let terakhir = performance.now();
-function loop(now) {
-    const dt = Math.min(0.05, (now - terakhir) / 1000);
-    terakhir = now;
-    if (fisika) for (let i = 0; i < SUB; i++) langkah(dt / SUB);
-    if (!kameraBebas) {
-        kamera.x = kapal.x;
-        kamera.y = kapal.y;
-    }
-    gambar();
-    try { updateSuara(); } catch (err) { tampilPesan('Error suara: ' + err.message); }
-    requestAnimationFrame(loop);
-}
-
-// Pembantu error: tidak mengubah logika, hanya mencegah satu error menghentikan loop
-function aman(lokasi, fn) {
-    return e => { try { fn(e); } catch (err) { tampilPesan('Error ' + lokasi + ': ' + err.message); } };
-}
-function posisi(e) {
-    const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-}
-
 ukuranUlang();
-window.addEventListener('resize', ukuranUlang);
-
-muatAset().then(() => {
-    for (const k of Object.keys(ASET)) {
-        if (k === 'efek') continue;
-        bentuk[k] = bacaBentuk(gbr[k]);
-    }
-    siapkanBoxEfek();
-    ambilDataSfx();
-    tampilPesan('Tekan Pilih Kapal');
-    requestAnimationFrame(loop);
-}).catch(err => {
-    tampilPesan('Gagal memuat aset: ' + err.message);
-    requestAnimationFrame(loop);
+window.addEventListener('resize', () => {
+    ukuranUlang();
+    if (mode === 'bangun' && siapAset) fitBuild();
 });
+
+buatZoom();
+segarkanOpsi();
+fetchDaftar();
+muatTema('stasiun');
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
