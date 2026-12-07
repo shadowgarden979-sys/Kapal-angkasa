@@ -490,6 +490,562 @@
           "cermin": true
         }
       ]
+    },
+    {
+      "versi": 2,
+      "tema": "kruiser",
+      "nama": "Kapal 3",
+      "area": 70,
+      "cermin": true,
+      "baris": [
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x34, sel x2, kosong x34",
+        "kosong x34, sel x2, kosong x34",
+        "kosong x33, sel x4, kosong x33",
+        "kosong x33, sel x4, kosong x33",
+        "kosong x32, sel x6, kosong x32",
+        "kosong x32, sel x6, kosong x32",
+        "kosong x31, sel x8, kosong x31",
+        "kosong x31, sel x8, kosong x31",
+        "kosong x31, sel x8, kosong x31",
+        "kosong x31, sel x8, kosong x31",
+        "kosong x31, sel x8, kosong x31",
+        "kosong x31, sel x8, kosong x31",
+        "kosong x31, sel x8, kosong x31",
+        "kosong x28, sel x14, kosong x28",
+        "kosong x28, sel x14, kosong x28",
+        "kosong x28, sel x14, kosong x28",
+        "kosong x27, sel x7, ., ., sel x7, kosong x27",
+        "kosong x27, sel x7, ., ., sel x7, kosong x27",
+        "kosong x26, sel x8, ., ., sel x8, kosong x26",
+        "kosong x26, sel x2, ., ., ., sel x3, ., ., sel x3, ., ., ., sel x2, kosong x26",
+        "kosong x25, sel x3, ., ., ., sel x3, ., ., sel x3, ., ., ., sel x3, kosong x25",
+        "kosong x25, sel x2, kosong x4, sel x3, ., ., sel x3, kosong x4, sel x2, kosong x25",
+        "kosong x23, sel x1, ., sel x2, kosong x5, sel x2, ., ., sel x2, kosong x5, sel x2, ., sel x1, kosong x23",
+        "kosong x23, sel x4, kosong x5, sel x2, ., ., sel x2, kosong x5, sel x4, kosong x23",
+        "kosong x21, sel x1, ., sel x4, kosong x5, sel x2, ., ., sel x2, kosong x5, sel x4, ., sel x1, kosong x21",
+        "kosong x21, sel x5, kosong x6, sel x2, ., ., sel x2, kosong x6, sel x5, kosong x21",
+        "kosong x21, sel x5, kosong x6, sel x2, ., ., sel x2, kosong x6, sel x5, kosong x21",
+        "kosong x23, sel x2, kosong x7, sel x2, ., ., sel x2, kosong x7, sel x2, kosong x23",
+        "kosong x24, sel x1, kosong x7, sel x2, ., ., sel x2, kosong x7, sel x1, kosong x24",
+        "kosong x24, sel x1, kosong x7, sel x2, ., ., sel x2, kosong x7, sel x1, kosong x24",
+        "kosong x32, sel x2, ., ., sel x2, kosong x32",
+        "kosong x32, sel x2, ., ., sel x2, kosong x32",
+        "kosong x21, sel x1, kosong x5, sel x4, ., sel x2, ., ., sel x2, ., sel x4, kosong x5, sel x1, kosong x21",
+        "kosong x21, sel x1, kosong x5, sel x4, ., sel x2, ., ., sel x2, ., sel x4, kosong x5, sel x1, kosong x21",
+        "kosong x20, sel x2, kosong x5, sel x7, ., ., sel x7, kosong x5, sel x2, kosong x20",
+        "kosong x20, sel x2, kosong x5, sel x7, ., ., sel x7, kosong x5, sel x2, kosong x20",
+        "kosong x20, sel x2, kosong x5, sel x7, ., ., sel x7, kosong x5, sel x2, kosong x20",
+        "kosong x20, sel x3, kosong x4, sel x7, ., ., sel x7, kosong x4, sel x3, kosong x20",
+        "kosong x20, sel x3, ., ., ., sel x8, ., ., sel x8, ., ., ., sel x3, kosong x20",
+        "kosong x20, sel x14, ., ., sel x14, kosong x20",
+        "kosong x21, sel x13, ., ., sel x13, kosong x21",
+        "kosong x22, sel x1, kosong x24, sel x1, kosong x22",
+        "kosong x22, sel x1, kosong x24, sel x1, kosong x22",
+        "kosong x22, sel x12, ., ., sel x12, kosong x22",
+        "kosong x22, sel x12, ., ., sel x12, kosong x22",
+        "kosong x27, sel x7, ., ., sel x7, kosong x27",
+        "kosong x28, sel x6, ., ., sel x6, kosong x28",
+        "kosong x28, sel x6, ., ., sel x6, kosong x28",
+        "kosong x28, sel x1, kosong x12, sel x1, kosong x28",
+        "kosong x28, sel x1, kosong x12, sel x1, kosong x28",
+        "kosong x28, sel x1, kosong x12, sel x1, kosong x28",
+        "kosong x27, sel x2, kosong x12, sel x2, kosong x27",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70",
+        "kosong x70"
+      ],
+      "bentuk": [
+        {
+          "id": "pendorong32x48",
+          "x": 30,
+          "y": 52,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "pendorong32x48",
+          "x": 32,
+          "y": 52,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "pendorong32x48",
+          "x": 34,
+          "y": 52,
+          "rot": 0
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 48,
+          "y": 44,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 49,
+          "y": 43,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 38,
+          "y": 28,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 38,
+          "y": 29,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 38,
+          "y": 30,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 38,
+          "y": 31,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 50,
+          "y": 40,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 47,
+          "y": 37,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 50,
+          "y": 37,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 49,
+          "y": 34,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 47,
+          "y": 34,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 47,
+          "y": 31,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 48,
+          "y": 32,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 38,
+          "y": 32,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 38,
+          "y": 33,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 46,
+          "y": 41,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 45,
+          "y": 41,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 44,
+          "y": 41,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 44,
+          "y": 20,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 43,
+          "y": 18,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 42,
+          "y": 16,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 41,
+          "y": 13,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 41,
+          "y": 22,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 42,
+          "y": 24,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 43,
+          "y": 38,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 40,
+          "y": 34,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 39,
+          "y": 34,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 38,
+          "y": 34,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 43,
+          "y": 54,
+          "rot": 1,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 40,
+          "y": 51,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 43,
+          "y": 48,
+          "rot": 1,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 42,
+          "y": 52,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 42,
+          "y": 51,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 42,
+          "y": 50,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 42,
+          "y": 49,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 42,
+          "y": 53,
+          "rot": 1,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 45,
+          "y": 53,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 48,
+          "y": 51,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 47,
+          "y": 48,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 41,
+          "y": 55,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 39,
+          "y": 13,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 39,
+          "y": 10,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 35,
+          "y": 0,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 36,
+          "y": 2,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 37,
+          "y": 4,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 38,
+          "y": 6,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 28,
+          "y": 9,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 40,
+          "y": 10,
+          "rot": 1,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 40,
+          "y": 13,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 39,
+          "y": 22,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 38,
+          "y": 25,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 45,
+          "y": 23,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 47,
+          "y": 25,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 46,
+          "y": 22,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 43,
+          "y": 28,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 44,
+          "y": 30,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 46,
+          "y": 31,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 47,
+          "y": 30,
+          "rot": 1,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 49,
+          "y": 27,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 48,
+          "y": 24,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 41,
+          "y": 34,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "samping16x16",
+          "x": 42,
+          "y": 34,
+          "rot": 3,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 43,
+          "y": 35,
+          "rot": 2,
+          "cermin": true
+        },
+        {
+          "id": "miringkiri16x48",
+          "x": 43,
+          "y": 32,
+          "rot": 0,
+          "cermin": true
+        },
+        {
+          "id": "miringkanan16x48",
+          "x": 45,
+          "y": 33,
+          "rot": 2,
+          "cermin": true
+        }
+      ]
     }
   ]
 }
