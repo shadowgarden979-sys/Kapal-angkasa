@@ -55,6 +55,7 @@ const LEWAT_V = 1.0;                   // m/s: di bawah ini kapal boleh berputar
 const TOL_RADIUS_PERSEN = 0.04;        // radius berhenti = 4% dari ukuran kotak kapal (AREA x C)
 const TOL_SUDUT = 5 * Math.PI / 180;   // selisih arah maks saat berhenti (5 derajat)
 const TOL_V = 0.2;                     // m/s: toleransi kecepatan saat dianggap diam
+const TOL_W = 0.01;                    // rad/s: laju putar maks saat dianggap diam
 const ROT_FAKTOR = 1;                  // pengali torsi, untuk mengatur putaran
 const LOOK = 300;                      // jarak pandang pita, px dunia
 const TOL_SIMPLIF = 16;
@@ -575,7 +576,7 @@ function arahSegmen(p) {
 }
 
 // Kendali gerak. Urutan keputusan:
-// 1. Dalam radius: tahan posisi, luruskan arah ke bayangan.
+// 1. Dalam radius: kendalikan posisi menuju pusat tujuan, dan luruskan arah ke bayangan.
 // 2. Lewat tujuan: rem lurus dulu sampai pelan, baru berputar menuju bayangan. Tidak boleh berputar sambil melaju.
 // 3. Fase rem: mulai saat sisa pita sama dengan jarak rem terhitung dari kecepatan sekarang.
 //    Kecepatan dibatasi kurva sqrt(2 · aRem · sisa) dan dipaksa turun, tanpa peduli arah kapal.
@@ -596,8 +597,8 @@ function autopilot(m, I) {
         const radius = tolRadius();
         const selisihArah = Math.abs(sudutSelisih(k.target.th, k.th));
 
-        // Berhenti: dalam radius, cukup pelan, dan arah sudah sama dengan bayangan
-        if (dTarget <= radius && kecepatan <= TOL_V && selisihArah <= TOL_SUDUT) {
+        // Berhenti: posisi, kecepatan, arah, dan laju putar memenuhi toleransi
+        if (dTarget <= radius && kecepatan <= TOL_V && selisihArah <= TOL_SUDUT && Math.abs(k.w) <= TOL_W) {
             k.target = null;
             k.rute = [];
             k.seg = 0;
@@ -623,9 +624,15 @@ function autopilot(m, I) {
             const lewat = sisa <= 0.5 && dTarget > radius;
 
             if (dalamRadius) {
+                // Kendali posisi akhir: dorong menuju pusat tujuan, bukan hanya menahan
                 k.mode = 'tahan';
                 hd = k.target.th;
                 kv = KV_AKHIR;
+                const vPos = Math.min(KPOS * dTarget, Math.sqrt(2 * aR * dTarget));
+                if (dTarget > 1e-6) {
+                    vdx = (k.target.x - k.x) / dTarget * vPos;
+                    vdy = (k.target.y - k.y) / dTarget * vPos;
+                }
             } else if (lewat) {
                 k.mode = 'lewat';
                 if (kecepatan > LEWAT_V) {
@@ -695,35 +702,62 @@ function autopilot(m, I) {
     return { Fx, Fy, tau };
 }
 
-// Membagi gaya dan torsi ke pendorong.
-// 1. Torsi dulu: pendorong dengan lengan terbesar menahan putaran. Ini prioritas arah.
-// 2. Gaya linear memakai kapasitas yang tersisa. Saat kapal berputar besar, rem otomatis berkurang.
+// Alokasi terpadu (dari patch): memilih kombinasi pendorong yang paling mendekati
+// tiga permintaan sekaligus, yaitu gaya X, gaya Y, dan torsi, dengan batas 0..1 per pendorong.
 function alokasi(Fx, Fy, tau) {
     const th = fisika.th;
     for (const t of th) t.t = 0;
+    if (th.length === 0) return;
 
-    // 1) Torsi lebih dulu
-    let res = tau;
-    const kandidat = th
-        .filter(t => Math.abs(t.tq) > 1e-6 && Math.sign(t.tq) === Math.sign(res))
-        .sort((a, b) => Math.abs(b.tq) - Math.abs(a.tq));
-    for (const t of kandidat) {
-        if (Math.abs(res) <= 1) break;
-        const tambahan = clamp(res / (t.fmax * t.tq), 0, 1 - t.t);
-        if (tambahan <= 0) continue;
-        t.t += tambahan;
-        res -= tambahan * t.fmax * t.tq;
-    }
+    // Torsi dinormalisasi menjadi satuan gaya memakai panjang karakteristik kapal
+    const L = Math.max(C, AREA * C * 0.25);
+    const target = [Fx, Fy, tau / L];
 
-    // 2) Gaya linear dengan kapasitas sisa
-    const Fd = Math.hypot(Fx, Fy);
-    if (Fd > 0) {
-        const ux = Fx / Fd, uy = Fy / Fd;
-        const w = th.map(t => Math.max(0, t.wdx * ux + t.wdy * uy) * (1 - t.t));
-        let S = 0;
-        th.forEach((t, i) => { S += w[i] * t.fmax; });
-        const sc = S > 0 ? Math.min(1, Fd / S) : 0;
-        th.forEach((t, i) => { t.t = clamp(t.t + sc * w[i], 0, 1); });
+    // Kontribusi setiap pendorong terhadap gaya X, gaya Y, dan torsi
+    const kolom = th.map(t => [
+        t.wdx * t.fmax,
+        t.wdy * t.fmax,
+        t.tq * t.fmax / L
+    ]);
+    const norm = kolom.map(c => c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+
+    // Residual = target - kontribusi yang sudah dialokasikan
+    const residual = [...target];
+
+    // Coordinate descent dengan batas keluaran 0..1 per pendorong
+    const MAKS_ITERASI = 100;
+    const TOL_DELTA = 1e-6;
+
+    for (let iter = 0; iter < MAKS_ITERASI; iter++) {
+        let deltaMaks = 0;
+
+        for (let i = 0; i < th.length; i++) {
+            if (norm[i] < 1e-12) continue;
+
+            const c = kolom[i];
+            const lama = th[i].t;
+
+            const koreksi = (
+                c[0] * residual[0] +
+                c[1] * residual[1] +
+                c[2] * residual[2]
+            ) / norm[i];
+
+            const baru = clamp(lama + koreksi, 0, 1);
+            const delta = baru - lama;
+
+            if (Math.abs(delta) < 1e-12) continue;
+
+            th[i].t = baru;
+
+            residual[0] -= c[0] * delta;
+            residual[1] -= c[1] * delta;
+            residual[2] -= c[2] * delta;
+
+            deltaMaks = Math.max(deltaMaks, Math.abs(delta));
+        }
+
+        if (deltaMaks < TOL_DELTA) break;
     }
 }
 
