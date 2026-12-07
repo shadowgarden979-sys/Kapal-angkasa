@@ -33,18 +33,21 @@ button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px s
 // ==========================================
 const C = 16;                          // 1 sel = 16 px = 16 m
 const AREA_DEF = 70;
-const KG_SEL = 1000;                   // 1 sel = 1 ton
+const KG_SEL = 1000;                   // 1 sel = 1000 kg (massa disimpan dalam kg)
 const HAMBAT = 0.01;                   // hambatan linear, per detik
 const HAMBAT_PUTAR = 0.01;             // hambatan putar, per detik
 const V_E = 3000;                      // kecepatan semburan, m/s
 const DAYA_SEL = 2e9;                  // daya per sel inti, W
 const GAYA_UTAMA = 1e6;                // N per pendorong utama
 const GAYA_SAMPING = 167000;           // N per pendorong samping
-const KV = 0.2, KH = 0.5, KD = 1.5;    // gain kendali
+const KV = 0.2;                        // gain kecepatan saat jalan
+const KV_REM = 1.0;                    // gain kecepatan saat mengerem (lebih kuat)
 const KV_AKHIR = 1.0;                  // gain kecepatan di dekat titik henti
+const KH = 0.5, KD = 1.5;              // gain arah dan laju putar
 const KPOS = 0.2;                      // kecepatan maks per px jarak ke titik henti (dekat titik)
 const ZONA_AKHIR = 40;                 // px: di bawah jarak ini kendali berbasis jarak ke bayangan
-const FAKTOR_REM = 0.8;                // pengaman: hanya 80% gaya dorong untuk batas kecepatan
+const FAKTOR_REM = 0.8;                // pengaman: hanya 80% gaya dorong untuk rencana
+const CADANGAN_TIKUNGAN = 0.3;         // bagian gaya dorong yang disisakan untuk memutar, saat rute punya tikungan
 const TOL_RADIUS_PERSEN = 0.04;        // radius berhenti = 4% dari ukuran kotak kapal (AREA x C)
 const TOL_SUDUT = 5 * Math.PI / 180;   // selisih arah maks saat berhenti (5 derajat)
 const TOL_V = 0.2;                     // m/s: toleransi kecepatan saat dianggap diam
@@ -59,10 +62,12 @@ const FILE_DAFTAR = 'daftar-kapal.json';
 const ID_UTAMA = 'pendorong32x48';
 const ID_SAMPING = 'samping16x16';
 
-// Suara pendorong (dasar sama dengan file 2)
+// Suara pendorong: crossfade terjadwal dengan Web Audio API
 const SFX_SRC = 'suara-pendorong.mp3';
 const SFX_VOLUME_DASAR = 0.4;
-const SFX_FADE_DETIK = 0.4;
+const SFX_FADE_DETIK = 0.4;            // lama crossfade antara dua klip
+const SFX_JEDA_TULIS = 0.3;            // jadwal klip berikutnya sejauh ini ke depan (detik)
+const SFX_GAIN_WAKTU = 0.05;           // kehalusan perubahan volume (detik)
 const FAKTOR_JARAK = 2;
 const SFX_VOLUME_SAAT_BELOK = 0.85;
 const SFX_DAYA_MIN = 0.02;             // di bawah fraksi daya ini suara diam
@@ -136,16 +141,20 @@ let efekBox = null;         // { utama: {x,y,w,h,n}, samping: {x,y,w,h,n} }
 let efekInfo = '';          // ringkasan kotak api untuk HUD
 let AREA = AREA_DEF;
 let comps = [];             // { id, ox, oy, rot, flip, permanen }
-let fisika = null;          // { m, I, cmx, cmy, nInti, th[], remMax, dorongMaju, totalFmax, n }
+let fisika = null;          // { m (kg), I, cmx, cmy, nInti, th[], remMax, dorongMaju, totalFmax, n }
 const kapal = {
     x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0,
     rute: [], seg: 0, target: null,
     namaDesain: '', Fx: 0, Fy: 0, pDem: 0, pAv: 0,
     sim: 0,                 // simpangan dari garis rute, px dunia (positif = kiri rute)
     belok: false,           // true saat sudut ke titik depan di atas AMBANG_BELOK
-    mengerem: false,        // true saat laju di atas kurva rem (histeresis)
+    mengerem: false,        // true saat sisa pita sudah di dalam jarak rem rencana
     mode: 'diam',           // 'diam' | 'jalan' | 'akhir' | 'rem' | 'tahan'
-    vPuncak: 0,             // laju maks yang masih bisa dicapai dan direm dalam panjang rute
+    vPuncak: 0,             // laju puncak rencana untuk rute ini (m/s)
+    aRemR: 0,               // perlambatan rencana (m/s²), sudah memakai faktor pengaman dan cadangan
+    jarakRem: 0,            // jarak rem rencana dari tujuan (px)
+    titikMulaiRem: null,    // titik di pita tempat rem mulai, dihitung saat tujuan dipasang
+    cadangan: 0,            // bagian gaya dorong yang disisakan untuk memutar (0..1)
     volSfx: 0               // volume suara yang sedang diminta, 0..1 (untuk HUD)
 };
 // Satu jari aktif. aksi: 'pan' | 'tunggu' (di kapal, belum ditahan) | 'rute' | 'sambung'
@@ -153,13 +162,14 @@ let ptr = null;
 let draftPts = [];
 let pesan = '', pesanSampai = 0;
 
-// Suara: dua elemen Audio yang saling silang di akhir klip, seperti file 2
-const sfxA = new Audio(SFX_SRC);
-const sfxB = new Audio(SFX_SRC);
-let sfxAktif = sfxA;
-let sfxMulai = false;
+// Suara: Web Audio API. Dua klip saling menimpa dengan gain terjadwal, tanpa elemen <audio>.
+let actx = null;            // AudioContext, dibuat saat sentuhan pertama
+let gVol = null;            // gain utama suara, diatur dari daya pendorong dan jarak
+let sfxData = null;         // berkas mp3 mentah (ArrayBuffer), dimuat saat halaman dibuka
+let sfxBuf = null;          // hasil decode (AudioBuffer)
+let sfxDekodeMulai = false; // agar decode hanya dipanggil sekali
+let sfxJadwal = 0;          // waktu audio (detik) untuk mulai klip berikutnya
 let sudahSentuh = false;    // suara hanya boleh mulai setelah ada sentuhan pertama
-[sfxA, sfxB].forEach(s => { s.preload = 'auto'; s.volume = 0; });
 
 const kunci = (i, j) => i + ',' + j;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -499,22 +509,72 @@ function jariBelok(v) {
 }
 
 // Perlambatan rem dan percepatan maju dari gaya pendorong yang dipasang (dengan faktor pengaman)
-function aRemAman(m) {
-    return Math.max(0.05, FAKTOR_REM * fisika.remMax / m);
+function aRemAman(m, cadangan) {
+    return Math.max(0.05, FAKTOR_REM * (1 - (cadangan || 0)) * fisika.remMax / m);
 }
 function aMajuAman(m) {
     return Math.max(0.05, FAKTOR_REM * fisika.dorongMaju / m);
 }
 
-// Laju puncak untuk rute sepanjang L: naik dulu lalu turun, jarak total tidak melebihi L
-function hitungVPuncak(L) {
+// ==========================================
+// 6. RENCANA RUTE: LAJU PUNCAK, TITIK MULAI REM, DAN CADANGAN
+// ==========================================
+// Apakah rute punya tikungan (jumlah perubahan arah di atas ambang)
+function adaTikungan(list) {
+    let total = 0;
+    for (let i = 1; i < list.length - 1; i++) {
+        const a = list[i - 1], b = list[i], c = list[i + 1];
+        if (dist(a, b) < 1 || dist(b, c) < 1) continue;
+        const h1 = arahKe(b.x - a.x, b.y - a.y);
+        const h2 = arahKe(c.x - b.x, c.y - b.y);
+        total += Math.abs(sudutSelisih(h2, h1));
+    }
+    return total > AMBANG_BELOK;
+}
+
+// Titik di pita yang berjarak d dari titik akhir (dihitung mundur sepanjang rute)
+function titikDariAkhir(list, d) {
+    let sisa = 0;
+    for (let i = list.length - 1; i > 0; i--) {
+        const seg = dist(list[i - 1], list[i]);
+        if (seg > 0 && sisa + seg >= d) {
+            const t = (d - sisa) / seg;
+            return {
+                x: list[i].x + (list[i - 1].x - list[i].x) * t,
+                y: list[i].y + (list[i - 1].y - list[i].y) * t
+            };
+        }
+        sisa += seg;
+    }
+    return { x: list[0].x, y: list[0].y };
+}
+
+// Rencana perjalanan: laju puncak, jarak rem, dan titik mulai rem. Dihitung sekali saat tujuan dipasang.
+function hitungRencana(list) {
     const m = fisika.m;
-    const aRem = aRemAman(m), aMaju = aMajuAman(m);
-    return Math.sqrt(L / (1 / (2 * aMaju) + 1 / (2 * aRem)));
+    const L = panjangDaftar(list);
+    const cad = adaTikungan(list) ? CADANGAN_TIKUNGAN : 0;
+    const aR = aRemAman(m, cad);
+    const aM = aMajuAman(m);
+    const vP = Math.min(JENIS_AKTIF.lurus, Math.sqrt(L / (1 / (2 * aM) + 1 / (2 * aR))));
+    const jarakRem = Math.min(L, vP * vP / (2 * aR));
+
+    kapal.cadangan = cad;
+    kapal.aRemR = aR;
+    kapal.vPuncak = vP;
+    kapal.jarakRem = jarakRem;
+    kapal.titikMulaiRem = titikDariAkhir(list, jarakRem);
+}
+
+// Panjang total sebuah daftar titik
+function panjangDaftar(list) {
+    let s = 0;
+    for (let i = 0; i < list.length - 1; i++) s += dist(list[i], list[i + 1]);
+    return s;
 }
 
 // Kendali gerak: mengikuti pita, koreksi tepi, batas belok, dan berhenti di bayangan.
-// Kapal mengerem saat laju di atas kurva rem sqrt(2 · aRem · sisa). Di luar itu, kapal mengejar kecepatan jelajah.
+// Kecepatan mengikuti kurva rencana: kurva = sqrt(2 · aRem · sisa), dihitung dari jarak, bukan dari kecepatan sekarang.
 // Berhenti selesai bila: dalam radius, kecepatan kecil, dan arah sudah sama dengan bayangan.
 function autopilot(m, I) {
     const k = kapal;
@@ -548,17 +608,18 @@ function autopilot(m, I) {
             k.mengerem = false;
             k.mode = 'diam';
             k.vPuncak = 0;
+            k.jarakRem = 0;
+            k.titikMulaiRem = null;
+            k.cadangan = 0;
             tampilPesan('Sampai di tujuan');
         } else {
             k.sim = sim;
             const dalamRadius = dTarget <= radius;
             const dekat = sisa <= ZONA_AKHIR;
-            const aRem = aRemAman(m);
-            const kurva = Math.sqrt(2 * aRem * sisa);
+            const aR = k.aRemR > 0 ? k.aRemR : aRemAman(m, 0);
 
-            // Histeresis: mulai mengerem saat laju di atas kurva, lepas saat di bawah 90% kurva
-            if (!k.mengerem && kecepatan > kurva) k.mengerem = true;
-            else if (k.mengerem && kecepatan < 0.9 * kurva) k.mengerem = false;
+            // Rem mulai saat sisa pita sudah masuk jarak rem rencana
+            k.mengerem = sisa <= k.jarakRem;
             k.mode = dalamRadius ? 'tahan' : (k.mengerem ? 'rem' : (dekat ? 'akhir' : 'jalan'));
 
             if (dalamRadius) {
@@ -594,20 +655,21 @@ function autopilot(m, I) {
                 vTarget = Math.min(vTarget, kecepatanBelok(Math.PI / 2));
             }
 
-            // Laju jelajah tidak melebihi laju puncak untuk panjang rute ini
-            vTarget = Math.min(vTarget, k.vPuncak || vTarget);
+            // Laju jelajah tidak melebihi laju puncak rencana
+            vTarget = Math.min(vTarget, k.vPuncak > 0 ? k.vPuncak : vTarget);
 
-            // Kecepatan mengikuti kurva rem (panjang pita yang tersisa)
+            // Kurva rencana: laju maksimum untuk sisa jarak ini
+            const kurva = Math.sqrt(2 * aR * sisa);
             v = Math.min(vTarget, kurva);
 
             // Dekat titik henti: kecepatan turun sebanding dengan jarak ke bayangan
             if (dekat) v = Math.min(v, KPOS * dTarget);
 
-            // Mode rem: target kecepatan nol, sehingga pendorong rem bekerja penuh
-            if (k.mengerem) v = 0;
-
-            // Dalam radius: kecepatan target nol, kapal hanya memutar ke arah bayangan
+            // Dalam radius: kecepatan target nol
             if (dalamRadius) v = 0;
+
+            // Saat laju harus turun, pakai gain rem yang lebih kuat supaya kurva tetap diikuti
+            if (v < kecepatan) kv = KV_REM;
         }
     }
 
@@ -623,10 +685,13 @@ function autopilot(m, I) {
     return { Fx, Fy, tau };
 }
 
-// Membagi gaya dan torsi yang diinginkan ke pendorong (heuristik sederhana)
+// Membagi gaya dan torsi yang diinginkan ke pendorong (heuristik sederhana).
+// Saat ada cadangan torsi, gaya linear hanya memakai bagian (1 - cadangan) dari tiap pendorong,
+// sisanya dibiarkan untuk koreksi torsi.
 function alokasi(Fx, Fy, tau) {
     const th = fisika.th;
     for (const t of th) t.t = 0;
+    const batas = 1 - (kapal.cadangan || 0);
 
     const Fd = Math.hypot(Fx, Fy);
     if (Fd > 0) {
@@ -638,7 +703,7 @@ function alokasi(Fx, Fy, tau) {
             return d;
         });
         const sc = S > 0 ? Math.min(1, Fd / S) : 0;
-        th.forEach((t, i) => { t.t = clamp(sc * w[i], 0, 1); });
+        th.forEach((t, i) => { t.t = clamp(sc * w[i], 0, batas); });
     }
 
     // Koreksi torsi dengan pendorong yang punya lengan
@@ -660,7 +725,7 @@ function alokasi(Fx, Fy, tau) {
 }
 
 // ==========================================
-// 6. LANGKAH FISIKA
+// 7. LANGKAH FISIKA
 // ==========================================
 function langkah(dt) {
     const f = fisika;
@@ -710,7 +775,7 @@ function langkah(dt) {
 }
 
 // ==========================================
-// 7. PITA (JALUR) DAN PENYEDERHANAAN
+// 8. PITA (JALUR) DAN PENYEDERHANAAN
 // ==========================================
 function jarakKeSegmen(p, a, b) {
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -853,13 +918,6 @@ function sisaRute(p) {
     return s;
 }
 
-// Panjang total sebuah daftar titik
-function panjangDaftar(list) {
-    let s = 0;
-    for (let i = 0; i < list.length - 1; i++) s += dist(list[i], list[i + 1]);
-    return s;
-}
-
 function titikDepan(p, jarak) {
     const r = kapal.rute;
     let prev = { x: p.x, y: p.y }, acc = 0;
@@ -882,6 +940,7 @@ function previewList() {
 }
 
 // Pasang rute: sederhanakan, lalu lebarkan tikungan. Tujuan = titik terakhir, dengan arah hadap.
+// Rencana perjalanan (laju puncak, titik mulai rem) dihitung di sini.
 function kunciJalur() {
     let list = sederhanakan(previewList());
     if (list.length < 2) return;
@@ -891,7 +950,7 @@ function kunciJalur() {
     kapal.rute = list;
     kapal.seg = 0;
     kapal.target = { x: akhir.x, y: akhir.y, th: arahKe(akhir.x - prev.x, akhir.y - prev.y) };
-    if (fisika) kapal.vPuncak = Math.min(JENIS_AKTIF.lurus, hitungVPuncak(panjangDaftar(list)));
+    if (fisika) hitungRencana(list);
     tampilPesan('Tujuan dipasang');
 }
 
@@ -902,10 +961,14 @@ function resetGerak() {
     kapal.mengerem = false;
     kapal.mode = 'diam';
     kapal.vPuncak = 0;
+    kapal.aRemR = 0;
+    kapal.jarakRem = 0;
+    kapal.titikMulaiRem = null;
+    kapal.cadangan = 0;
 }
 
 // ==========================================
-// 8. KAMERA DAN SENTUHAN KAPAL
+// 9. KAMERA DAN SENTUHAN KAPAL
 // ==========================================
 function dekatKapal(p) {
     return Math.hypot(p.x - sx(kapal.x), p.y - sy(kapal.y)) < RADIUS_SENTUH_KAPAL;
@@ -980,7 +1043,7 @@ function buatGarisTepi() {
 }
 
 // ==========================================
-// 9. GAMBAR
+// 10. GAMBAR
 // ==========================================
 function gambarGrid() {
     const step = 160;
@@ -1011,6 +1074,21 @@ function gambarPita(list, warna) {
     ctx.restore();
 }
 
+// Tanda titik mulai rem di pita (hanya saat rute aktif)
+function gambarTandaRem() {
+    if (!kapal.target || !kapal.titikMulaiRem) return;
+    const X = sx(kapal.titikMulaiRem.x), Y = sy(kapal.titikMulaiRem.y);
+    ctx.save();
+    ctx.fillStyle = 'rgba(251,146,60,0.9)';
+    ctx.beginPath();
+    ctx.arc(X, Y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '12px monospace';
+    ctx.fillStyle = '#fdba74';
+    ctx.fillText('rem', X + 9, Y - 6);
+    ctx.restore();
+}
+
 function gambarJalur() {
     if (!fisika) return;
     if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
@@ -1019,6 +1097,7 @@ function gambarJalur() {
     }
     if (kapal.target && kapal.rute.length >= 2) {
         gambarPita(sisaRuteDepan(), 'rgba(253,224,71,1)');
+        gambarTandaRem();
     }
 }
 
@@ -1107,7 +1186,7 @@ function gambarHUD() {
         const v = Math.hypot(kapal.vx, kapal.vy);
         const aktif = fisika.th.filter(t => t.t > 0.05).length;
         baris.push('Kapal: ' + kapal.namaDesain);
-        baris.push('Massa: ' + fisika.m.toLocaleString('id-ID') + ' ton');
+        baris.push('Massa: ' + Math.round(fisika.m / 1000).toLocaleString('id-ID') + ' ton');
         baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
         baris.push('Laju putar: ' + kapal.w.toFixed(3) + ' rad/s');
         baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
@@ -1118,11 +1197,11 @@ function gambarHUD() {
         if (kapal.target) {
             const proj = proyeksiDariSeg(kapal.seg);
             const sisa = proj ? sisaRute(proj) : dist(kapal, kapal.target);
-            const jarakRem = v * v / (2 * aRemAman(fisika.m));
             const selisihArah = Math.abs(sudutSelisih(kapal.target.th, kapal.th)) * 180 / Math.PI;
             baris.push('Pita sisa: ' + sisa.toFixed(0) + ' px');
-            baris.push('Jarak rem: ' + jarakRem.toFixed(0) + ' px');
-            baris.push('Laju puncak rute: ' + kapal.vPuncak.toFixed(1) + ' m/s');
+            baris.push('Mulai rem: ' + kapal.jarakRem.toFixed(0) + ' px sebelum tujuan');
+            baris.push('Laju puncak rencana: ' + kapal.vPuncak.toFixed(1) + ' m/s');
+            baris.push('Cadangan torsi: ' + Math.round(kapal.cadangan * 100) + '%');
             baris.push('Mode: ' + kapal.mode);
             baris.push('Jarak tujuan: ' + dist(kapal, kapal.target).toFixed(0) + ' px (radius ' + tolRadius().toFixed(0) + ')');
             baris.push('Selisih arah: ' + selisihArah.toFixed(1) + '° (maks 5°)');
@@ -1161,24 +1240,84 @@ function gambar() {
 }
 
 // ==========================================
-// 10. SUARA PENDORONG (mengikuti file 2)
+// 11. SUARA PENDORONG (Web Audio API)
 // ==========================================
-// Dimulai setelah sentuhan pertama, karena browser memblokir suara sebelum itu.
-// Volume mengikuti daya pendorong (gaya terhadap total gaya maksimum), jarak kamera, ukuran kapal di layar, dan belok.
+// Dua klip dijadwalkan lebih dulu dengan waktu audio yang presisi.
+// Setiap klip punya amplop: naik di awal, turun di akhir. Klip berikutnya mulai sebelum klip sekarang selesai,
+// jadi jumlah gainnya selalu 1 dan tidak ada jeda. Pergantian tidak bergantung pada frame gambar.
+// Volume utama (gVol) mengikuti daya pendorong dan jarak, dengan pelunakan.
+
+// Berkas mp3 dimuat saat halaman dibuka (tidak perlu sentuhan)
+function ambilDataSfx() {
+    fetch(SFX_SRC, { cache: 'force-cache' })
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+        .then(b => { sfxData = b; })
+        .catch(err => tampilPesan('Suara gagal dimuat: ' + err.message));
+}
+
+// Dipanggil saat sentuhan pertama. AudioContext hanya boleh dibuka lewat gestur pengguna.
+function siapAudio() {
+    if (actx) {
+        if (actx.state === 'suspended') actx.resume();
+        return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { tampilPesan('Browser ini tidak mendukung Web Audio'); return; }
+    actx = new AC();
+    gVol = actx.createGain();
+    gVol.gain.value = 0;
+    gVol.connect(actx.destination);
+    if (actx.state === 'suspended') actx.resume();
+}
+
+// Decode dilakukan sekali, setelah AudioContext dan berkas tersedia
+function pastikanBuffer() {
+    if (sfxBuf || sfxDekodeMulai || !actx || !sfxData) return;
+    sfxDekodeMulai = true;
+    actx.decodeAudioData(sfxData.slice(0))
+        .then(b => {
+            sfxBuf = b;
+            sfxJadwal = actx.currentTime + 0.05;
+        })
+        .catch(err => tampilPesan('Suara gagal didekode: ' + err.message));
+}
+
+// Jadwalkan klip berikutnya sampai SFX_JEDA_TULIS ke depan
+function jadwalkanKlip() {
+    const D = sfxBuf.duration;
+    const F = Math.min(SFX_FADE_DETIK, D / 3);
+    // Kalau tertinggal (tab sempat tidak aktif), mulai ulang dari sekarang
+    if (sfxJadwal < actx.currentTime) sfxJadwal = actx.currentTime + 0.05;
+
+    while (sfxJadwal < actx.currentTime + SFX_JEDA_TULIS) {
+        const s = sfxJadwal;
+        const src = actx.createBufferSource();
+        src.buffer = sfxBuf;
+        const g = actx.createGain();
+        g.gain.setValueAtTime(0, s);
+        g.gain.linearRampToValueAtTime(1, s + F);
+        g.gain.setValueAtTime(1, s + D - F);
+        g.gain.linearRampToValueAtTime(0, s + D);
+        src.connect(g);
+        g.connect(gVol);
+        src.start(s);
+        src.stop(s + D + 0.05);
+        src.onended = () => { src.disconnect(); g.disconnect(); };
+        sfxJadwal = s + D - F;
+    }
+}
+
 function updateSuara() {
     // Fraksi daya: gaya yang benar-benar dipakai dibagi total gaya maksimum semua pendorong
     let fraksiDaya = 0;
     if (fisika && fisika.totalFmax > 0) {
         fraksiDaya = clamp(fisika.th.reduce((s, t) => s + t.t * t.fmax, 0) / fisika.totalFmax, 0, 1);
     }
-    const bisaBunyi = sudahSentuh && fisika && fraksiDaya > SFX_DAYA_MIN;
+    const bisaBunyi = sudahSentuh && actx && fisika && fraksiDaya > SFX_DAYA_MIN;
 
-    if (!bisaBunyi) {
-        kapal.volSfx = 0;
-        sfxA.volume = Math.max(0, sfxA.volume - 0.05);
-        sfxB.volume = Math.max(0, sfxB.volume - 0.05);
-        return;
-    }
+    if (!actx || !gVol) { kapal.volSfx = 0; return; }
+    pastikanBuffer();
+    if (!sfxBuf) { kapal.volSfx = 0; return; }
 
     // Jarak dari kamera (sama seperti file 2)
     const ukuranMaks = LEBAR_PITA;
@@ -1195,34 +1334,19 @@ function updateSuara() {
 
     const pengaliBelok = kapal.belok ? SFX_VOLUME_SAAT_BELOK : 1;
 
-    const volTarget = clamp(SFX_VOLUME_DASAR * fraksiDaya * faktorJarak * faktorUkuran * pengaliBelok, 0, 1);
+    const volTarget = bisaBunyi
+        ? clamp(SFX_VOLUME_DASAR * fraksiDaya * faktorJarak * faktorUkuran * pengaliBelok, 0, 1)
+        : 0;
     kapal.volSfx = volTarget;
 
-    if (!sfxMulai) {
-        sfxMulai = true;
-        sfxAktif = sfxA;
-        sfxA.currentTime = 0;
-        sfxA.play().catch(() => {});
-    }
+    // Volume utama dilunakkan agar perubahan daya tidak terdengar patah
+    gVol.gain.setTargetAtTime(volTarget, actx.currentTime, SFX_GAIN_WAKTU);
 
-    const sisa = sfxAktif.duration - sfxAktif.currentTime;
-    if (isFinite(sisa) && sisa < SFX_FADE_DETIK) {
-        const lain = sfxAktif === sfxA ? sfxB : sfxA;
-        if (lain.paused || lain.currentTime > 0.5) {
-            lain.currentTime = 0;
-            lain.play().catch(() => {});
-        }
-        sfxAktif = lain;
-    }
-
-    const kedua = sfxAktif === sfxA ? sfxB : sfxA;
-    const naik = Math.min(1, (sfxAktif.volume || 0) + 0.1);
-    sfxAktif.volume = clamp(Math.min(volTarget, naik), 0, 1);
-    kedua.volume = Math.max(0, kedua.volume - 0.05);
+    jadwalkanKlip();
 }
 
 // ==========================================
-// 11. DAFTAR DAN MODAL
+// 12. DAFTAR DAN MODAL
 // ==========================================
 function bacaDaftar() {
     if (location.protocol === 'file:') return Promise.resolve({ kind: 'file' });
@@ -1315,12 +1439,13 @@ function muatDesain(d) {
 }
 
 // ==========================================
-// 12. INPUT
+// 13. INPUT
 // ==========================================
 // Satu jari saja. Jari kedua diabaikan (cubit-zoom ditunda).
 canvas.addEventListener('pointerdown', aman('pointerdown', e => {
     e.preventDefault();
     sudahSentuh = true;
+    siapAudio();   // harus di dalam gestur pengguna
     if (ptr) return;
     const p = posisi(e);
     canvas.setPointerCapture(e.pointerId);
@@ -1419,7 +1544,7 @@ document.getElementById('btn-zout').addEventListener('click', () => {
 });
 
 // ==========================================
-// 13. LOOP DAN MULAI
+// 14. LOOP DAN MULAI
 // ==========================================
 let terakhir = performance.now();
 function loop(now) {
@@ -1453,6 +1578,7 @@ muatAset().then(() => {
         bentuk[k] = bacaBentuk(gbr[k]);
     }
     siapkanBoxEfek();
+    ambilDataSfx();
     tampilPesan('Tekan Pilih Kapal');
     requestAnimationFrame(loop);
 }).catch(err => {
