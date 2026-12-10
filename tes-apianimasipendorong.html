@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Preview Api Pendorong</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#07080d;color:#fde68a;font-family:monospace;min-height:100%}
+body{padding:16px}
+h1{font-size:16px;margin:0 0 12px 0}
+#area{background:#000;border:2px solid #fde68a;border-radius:6px;height:360px;position:relative;overflow:hidden;display:flex;align-items:flex-end;justify-content:center}
+#kanvas{image-rendering:auto;display:block}
+#info{margin:10px 0;font-size:13px;line-height:1.5}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;border-radius:4px;min-height:44px;cursor:pointer}
+button.aktif{background:#fde68a;color:#07080d}
+#strip{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.frame{border:2px solid #444;background:#000;padding:2px}
+.frame.aktif{border-color:#fde68a}
+.frame canvas{display:block;width:56px;height:128px}
+#pesan{color:#fca5a5;font-size:13px;margin-top:8px;min-height:18px}
+</style>
+</head>
+<body>
+<h1>Preview Api Pendorong (8 frame)</h1>
+
+<div id="area"><canvas id="kanvas"></canvas></div>
+
+<div id="info">
+    <div id="frameInfo">Frame: -</div>
+    <div id="fpsInfo">FPS: -</div>
+</div>
+
+<div class="bar">
+    <button id="btnPlay">Jeda</button>
+    <button id="btnFps10" class="aktif">10 fps</button>
+    <button id="btnFps12">12 fps</button>
+    <button id="btnZin">+</button>
+    <button id="btnZout">−</button>
+</div>
+
+<div id="pesan"></div>
+
+<div id="strip"></div>
+
+<script>
+const FILE_API = 'animasiapipendorong.png';
+const FRAME_W = 112;
+const FRAME_H = 256;
+const JUMLAH_FRAME = 8;
+
+let skala = 1;
+let fps = 10;
+let main = true;          // true = berputar, false = dijeda
+let frameSekarang = 0;
+let akumulasi = 0;
+let terakhir = performance.now();
+let img = null;
+
+const kanvas = document.getElementById('kanvas');
+const ctx = kanvas.getContext('2d');
+const area = document.getElementById('area');
+const pesanEl = document.getElementById('pesan');
+
+function tampilPesan(t) { pesanEl.textContent = t; }
+
+function ukuranKanvas() {
+    kanvas.width = FRAME_W * skala;
+    kanvas.height = FRAME_H * skala;
+}
+
+function gambarFrame(k) {
+    ctx.clearRect(0, 0, kanvas.width, kanvas.height);
+    if (!img) return;
+    ctx.drawImage(img, k * FRAME_W, 0, FRAME_W, FRAME_H, 0, 0, FRAME_W * skala, FRAME_H * skala);
+    document.getElementById('frameInfo').textContent = 'Frame: ' + (k + 1) + ' / ' + JUMLAH_FRAME;
+    document.querySelectorAll('.frame').forEach((el, i) => el.classList.toggle('aktif', i === k));
+}
+
+function buatStrip() {
+    const wadah = document.getElementById('strip');
+    wadah.innerHTML = '';
+    for (let k = 0; k < JUMLAH_FRAME; k++) {
+        const kotak = document.createElement('div');
+        kotak.className = 'frame';
+        const c = document.createElement('canvas');
+        c.width = FRAME_W; c.height = FRAME_H;
+        const g = c.getContext('2d');
+        g.drawImage(img, k * FRAME_W, 0, FRAME_W, FRAME_H, 0, 0, FRAME_W, FRAME_H);
+        kotak.appendChild(c);
+        wadah.appendChild(kotak);
+    }
+}
+
+function loop(now) {
+    const dt = (now - terakhir) / 1000;
+    terakhir = now;
+    if (img && main) {
+        akumulasi += dt;
+        const langkahDetik = 1 / fps;
+        while (akumulasi >= langkahDetik) {
+            akumulasi -= langkahDetik;
+            frameSekarang = (frameSekarang + 1) % JUMLAH_FRAME;
+        }
+        gambarFrame(frameSekarang);
+    }
+    requestAnimationFrame(loop);
+}
+
+function aturFps(nilai) {
+    fps = nilai;
+    document.getElementById('fpsInfo').textContent = 'FPS: ' + fps;
+    document.getElementById('btnFps10').classList.toggle('aktif', fps === 10);
+    document.getElementById('btnFps12').classList.toggle('aktif', fps === 12);
+}
+
+function aturSkala(s) {
+    skala = Math.max(1, Math.min(4, s));
+    ukuranKanvas();
+    gambarFrame(frameSekarang);
+}
+
+document.getElementById('btnPlay').addEventListener('click', () => {
+    main = !main;
+    document.getElementById('btnPlay').textContent = main ? 'Jeda' : 'Putar';
+});
+document.getElementById('btnFps10').addEventListener('click', () => aturFps(10));
+document.getElementById('btnFps12').addEventListener('click', () => aturFps(12));
+document.getElementById('btnZin').addEventListener('click', () => aturSkala(skala + 1));
+document.getElementById('btnZout').addEventListener('click', () => aturSkala(skala - 1));
+
+// Muat sheet PNG
+const im = new Image();
+im.onload = () => {
+    if (im.naturalWidth !== FRAME_W * JUMLAH_FRAME || im.naturalHeight !== FRAME_H) {
+        tampilPesan('Ukuran PNG ' + im.naturalWidth + ' x ' + im.naturalHeight +
+                    ' tidak sesuai. Harus ' + (FRAME_W * JUMLAH_FRAME) + ' x ' + FRAME_H + '.');
+    } else {
+        tampilPesan('');
+    }
+    img = im;
+    skala = 2;
+    ukuranKanvas();
+    aturFps(10);
+    buatStrip();
+    gambarFrame(0);
+    requestAnimationFrame(loop);
+};
+im.onerror = () => {
+    tampilPesan('Gagal memuat ' + FILE_API + '. Pastikan file ada di folder yang sama dengan halaman ini.');
+};
+im.src = FILE_API;
+</script>
+</body>
+</html>
