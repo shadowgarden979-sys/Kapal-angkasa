@@ -70,6 +70,14 @@ const NOZZLE_DEFAULT_PX = 16;          // lebar nozzle cadangan kalau pengukuran
 const PROFIL_WINDOW = 150;             // px: jendela panjang lintasan untuk menghitung kelengkungan (profil kecepatan)
 const API_SISI = 1;                    // px: api lebih sempit dari nozzle sebesar ini di tiap sisi (total 2 px)
 
+// Animasi api: dihaluskan sesuai respons gaya dorong
+const API_NAIK_DETIK = 0.08;           // waktu naik (detik) saat gaya bertambah
+const API_TURUN_DETIK = 0.3;           // waktu turun (detik) saat gaya berkurang, api memendek pelan
+const API_PANJANG_MIN = 0.3;           // panjang api saat intensitas nol (sebelum benar-benar padam), fraksi dari panjang penuh
+const API_PUDAR_BATAS = 0.15;          // di bawah intensitas ini api mulai memudar
+const API_AMBANG = 0.01;               // di bawah intensitas ini api tidak digambar
+const API_KEDIP = 0.04;                // amplitudo kedip maksimum (±4%)
+
 // Suara pendorong: crossfade terjadwal dengan Web Audio API
 const SFX_SRC = 'suara-pendorong.mp3';
 const SFX_VOLUME_DASAR = 0.4;
@@ -542,7 +550,8 @@ function hitungFisika() {
             ax: nz.x, ay: nz.y,                   // titik lubang semburan (hasil ukur piksel)
             nw: nz.w,                             // lebar nozzle (px = m)
             fmax: c.id === ID_UTAMA ? GAYA_UTAMA : GAYA_SAMPING,
-            t: 0, wdx: 0, wdy: 0, wrx: 0, wry: 0, tq: 0
+            t: 0, wdx: 0, wdy: 0, wrx: 0, wry: 0, tq: 0,
+            api: 0                                // intensitas api yang sudah dihaluskan (0..1), hanya untuk tampilan
         });
     }
 
@@ -945,6 +954,14 @@ function langkah(dt) {
         tau += t.wrx * gy - t.wry * gx;
     }
 
+    // Animasi api: intensitas mengejar gaya dorong riil (setelah batas daya), dengan waktu naik dan turun.
+    // Hanya untuk tampilan; gaya dan gerak tidak dipengaruhi.
+    for (const t of f.th) {
+        const target = clamp(t.t, 0, 1);
+        const tau_ = target > t.api ? API_NAIK_DETIK : API_TURUN_DETIK;
+        t.api += (target - t.api) * (1 - Math.exp(-dt / tau_));
+    }
+
     // Hambatan linear
     Fx -= HAMBAT * m * kapal.vx;
     Fy -= HAMBAT * m * kapal.vy;
@@ -1305,29 +1322,35 @@ function gambarJalur() {
     }
 }
 
-// Api pendorong: hanya bagian piksel yang aktif, dipotong dari bawah
-// supaya pangkal api tetap di lubang semburan. Lebar api = lebar nozzle - 2 px (1 px tiap sisi).
+// Api pendorong: panjang dan transparansi mengikuti intensitas yang sudah dihaluskan (t.api).
+// Saat gaya turun, api memendek pelan lalu memudar, tidak hilang mendadak.
+// Pangkal api tetap di lubang semburan. Lebar api = lebar nozzle - 2 px (1 px tiap sisi).
 // Dipanggil di dalam transformasi kapal, jadi koordinatnya dalam satuan dunia.
 function gambarApi(f, waktu) {
     const img = gbr.efek;
     if (!img || !efekBox) return;
     f.th.forEach((t, i) => {
-        const intensitas = clamp(t.t, 0, 1);
-        if (intensitas < 0.02) return;
+        const intensitas = clamp(t.api, 0, 1);
+        if (intensitas < API_AMBANG) return;
         const box = t.tipe === 'utama' ? efekBox.utama : efekBox.samping;
-        const fraksi = clamp(0.1 + 0.9 * intensitas, 0.1, 1);
-        const nyalaKecil = clamp(0.9 + 0.1 * Math.sin(waktu * 0.02 + i), 0.8, 1);
-        const kedip = clamp(0.8 + 0.1 * Math.sin(waktu * 0.03) + 0.1 * Math.sin(waktu * 0.047 + i * 1.7), 0.6, 1);
-        const goyang = Math.sin(waktu * 0.015 + i * 0.5) * 0.4;
-        const rot = Math.sin(waktu * 0.02 + i) * (0.7 * Math.PI / 180);
+
+        // Panjang: dari API_PANJANG_MIN saat hampir padam sampai penuh saat gaya maksimum
+        const fraksi = API_PANJANG_MIN + (1 - API_PANJANG_MIN) * intensitas;
+        // Kedip sangat kecil dan lambat, beda fase tiap pendorong supaya tidak serempak
+        const kedip = 1 + API_KEDIP * (Math.sin(waktu * 0.0045 + i * 1.3) + 0.5 * Math.sin(waktu * 0.0027 + i * 2.1)) / 1.5;
+        const goyang = Math.sin(waktu * 0.008 + i * 0.5) * 0.3;
+        const rot = Math.sin(waktu * 0.01 + i) * (0.5 * Math.PI / 180);
+        // Transparansi turun saat intensitas di bawah API_PUDAR_BATAS
+        const pudar = clamp(intensitas / API_PUDAR_BATAS, 0, 1);
+
         const lebarTampil = Math.max(4, (t.nw || NOZZLE_DEFAULT_PX) - API_SISI * 2);
         const skala = lebarTampil / box.w;
-        const tinggiSumber = box.h * fraksi * nyalaKecil;
+        const tinggiSumber = box.h * fraksi * kedip;
         const sy0 = box.y + box.h - tinggiSumber;
         const tinggiTampil = tinggiSumber * skala;
 
         ctx.save();
-        ctx.globalAlpha = 0.9 * kedip * intensitas;
+        ctx.globalAlpha = 0.9 * pudar;
         ctx.translate(t.ax, t.ay);
         ctx.rotate(Math.atan2(-t.ex, t.ey) + rot);
         ctx.drawImage(img, box.x, sy0, box.w, tinggiSumber,
