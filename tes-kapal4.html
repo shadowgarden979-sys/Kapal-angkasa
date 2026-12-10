@@ -124,6 +124,9 @@ const FAKTOR_SUDUT = [
     { maks: 0.79, f: 0.6 },
     { maks: Infinity, f: 0.45 }
 ];
+// Ambang pita: sudut belok rute di bawah nilai ini dibuang (rute dianggap lurus).
+// Nilai = fraksi lebar pita x lebar pita / jarak pandang. Lihat ambangPitaRad().
+const AMBANG_PITA_FRAK = 0.02;         // 2% dari lebar pita = simpangan maks akibat sudut yang dibuang
 
 // Batas jalur: lunak = mulai koreksi, keras = tepi pita
 const KOREKSI_TEPI = 0.5;              // bagian dari setengah pita untuk batas lunak
@@ -215,6 +218,12 @@ function tampilPesan(t) { pesan = t; pesanSampai = performance.now() + 2500; }
 // Radius berhenti: persentase dari ukuran kotak kapal, jadi ikut jenis kapal (AREA)
 function tolRadius() {
     return AREA * C * TOL_RADIUS_PERSEN;
+}
+
+// Ambang pita dalam radian: sudut belok yang simpangannya di ujung jarak pandang masih di bawah AMBANG_PITA_FRAK lebar pita.
+// Rumus: theta = f x W / L. Untuk kruiser: 0,02 x 1120 / 300 = 0,0747 rad (sekitar 4,3°).
+function ambangPitaRad() {
+    return AMBANG_PITA_FRAK * AREA * C / LOOK;
 }
 
 function ukuranUlang() {
@@ -1014,12 +1023,18 @@ function busurDariGeometri(P, g) {
 
 // Lintasan tikungan diperlebar: titik sudut digeser menjauh dari dalam tikungan
 // sampai lengkung muat. Lebar pita tetap; lintasannya yang memanjang.
+// Sudut di bawah ambang pita dibuang: titiknya tidak dimasukkan, jadi rute lurus melewatinya.
 function lebarkanTikungan(pts) {
     if (pts.length < 3) return pts;
+    const ambang = ambangPitaRad();
     const out = [pts[0]];
     for (let i = 1; i < pts.length - 1; i++) {
         const A = pts[i - 1], B = pts[i + 1];
         let P = pts[i];
+
+        const g0 = geometriTikungan(A, P, B);
+        if (g0 && g0.belok < ambang) continue;       // sudut kecil: dibuang
+
         let busur = null;
         for (let k = 0; k <= LEBAR_LANGKAH_MAKS; k++) {
             const g = geometriTikungan(A, P, B);
@@ -1378,6 +1393,7 @@ function gambarHUD() {
         baris.push('Torsi samping maks: ' + (fisika.tauSamping / 1e6).toFixed(1) + ' juta N·m');
         baris.push('Laju putar fisika: ' + fisika.omegaFisika.toFixed(3) + ' rad/s');
         baris.push('Batas laju putar: ' + OMEGA_KENDALI.toFixed(3) + ' rad/s');
+        baris.push('Ambang pita: ' + (ambangPitaRad() * 180 / Math.PI).toFixed(1) + '°');
         baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
         baris.push('Laju putar: ' + kapal.w.toFixed(3) + ' rad/s');
         baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
