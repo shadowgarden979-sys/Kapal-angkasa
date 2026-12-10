@@ -18,7 +18,7 @@ button.aktif{background:#fde68a;color:#07080d}
 #strip{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .frame{border:2px solid #444;background:#000;padding:2px}
 .frame.aktif{border-color:#fde68a}
-.frame canvas{display:block;width:56px;height:128px}
+.frame canvas{display:block;width:56px;height:auto}
 #pesan{color:#fca5a5;font-size:13px;margin-top:8px;min-height:18px}
 </style>
 </head>
@@ -51,17 +51,17 @@ button.aktif{background:#fde68a;color:#07080d}
 // KONFIGURASI (sama dengan tes kapal)
 // ==========================================
 const FILE_API = 'animasiapipendorong.png';
-const FRAME_W = 112;
-const FRAME_H = 256;
+const FRAME_W = 272;                         // lebar satu frame di sheet (2176 / 8)
+const FRAME_H = 724;                         // tinggi sheet
 const JUMLAH_FRAME = 8;
 
-const NOZZLE_PX = 32;                       // lebar nozzle pendorong utama (px dunia)
-const API_SISI = 1;                         // api lebih sempit 1 px tiap sisi
-const LEBAR_API = NOZZLE_PX - API_SISI * 2; // 30 px dunia
-const TINGGI_API = LEBAR_API * FRAME_H / FRAME_W; // rasio frame dipertahankan
+const NOZZLE_PX = 32;                        // lebar nozzle pendorong utama (px dunia)
+const API_SISI = 1;                          // api lebih sempit 1 px tiap sisi
+const LEBAR_API = NOZZLE_PX - API_SISI * 2;  // 30 px dunia
+const TINGGI_API = LEBAR_API * FRAME_H / FRAME_W; // rasio frame dipertahankan (sekitar 80 px dunia)
 
 const ZOOM_MIN = 0.05, ZOOM_MAKS = 3, ZOOM_LANGKAH = 1.25;
-const ZOOM_AWAL = 0.6;                      // sama dengan kamera.s di tes kapal
+const ZOOM_AWAL = 0.6;                       // sama dengan kamera.s di tes kapal
 
 // ==========================================
 // STATUS
