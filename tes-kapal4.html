@@ -58,7 +58,6 @@ const TOL_V = 0.2;                     // m/s: toleransi kecepatan saat dianggap
 const TOL_W = 0.01;                    // rad/s: laju putar maks saat dianggap diam
 const ROT_FAKTOR = 1;                  // pengali torsi, untuk mengatur putaran
 const LOOK = 300;                      // jarak pandang pita, px dunia
-const TOL_SIMPLIF = 16;
 const SEG_WINDOW = 8;
 const JALUR_STEP = 6;
 const SUB = 4;                         // substep fisika per frame
@@ -115,10 +114,8 @@ const TEBAL_TEPI = 8;                  // px dunia, tebal garis tepi saat disoro
 
 // Rute: pelebaran tikungan
 const A_LATERAL = 2;                   // m/s², percepatan lateral maksimum saat belok
-const AMBANG_BELOK = 0.3;              // rad (sekitar 17°), di bawah ini tidak dilengkungkan
+const AMBANG_BELOK = 0.3;              // rad (sekitar 17°), di bawah ini tidak dilengkungkan (tetap tajam)
 const BUSUR_LANGKAH = 0.1;             // rad per titik busur
-const LEBAR_LANGKAH = 16;              // px dunia, tiap langkah pelebaran tikungan
-const LEBAR_LANGKAH_MAKS = 120;        // batas jumlah langkah pelebaran
 const FAKTOR_SUDUT = [
     { maks: 0.30, f: 0.9 },
     { maks: 0.79, f: 0.6 },
@@ -224,6 +221,12 @@ function tolRadius() {
 // Rumus: theta = f x W / L. Untuk kruiser: 0,02 x 1120 / 300 = 0,0747 rad (sekitar 4,3°).
 function ambangPitaRad() {
     return AMBANG_PITA_FRAK * AREA * C / LOOK;
+}
+
+// Toleransi penyederhanaan jalur: 2% lebar pita (22 px untuk kruiser).
+// Titik yang simpangannya dari garis penghubung di bawah nilai ini dibuang.
+function tolSederhana() {
+    return AMBANG_PITA_FRAK * AREA * C;
 }
 
 function ukuranUlang() {
@@ -966,14 +969,16 @@ function jarakKeSegmen(p, a, b) {
     return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
 }
 
+// Penyederhanaan jalur: titik jitter (simpangan di bawah tolSederhana) dibuang.
 function sederhanakan(pts) {
     if (pts.length <= 2) return pts.map(p => ({ x: p.x, y: p.y }));
+    const tol = tolSederhana();
     const out = [{ x: pts[0].x, y: pts[0].y }];
     let anchor = 0;
     for (let k = 2; k < pts.length; k++) {
         let ok = true;
         for (let m = anchor + 1; m < k; m++) {
-            if (jarakKeSegmen(pts[m], pts[anchor], pts[k]) > TOL_SIMPLIF) { ok = false; break; }
+            if (jarakKeSegmen(pts[m], pts[anchor], pts[k]) > tol) { ok = false; break; }
         }
         if (!ok) { anchor = k - 1; out.push({ x: pts[anchor].x, y: pts[anchor].y }); }
     }
@@ -998,12 +1003,13 @@ function geometriTikungan(A, P, B) {
     return { u1, u2, l1, l2, sudut, belok: Math.PI - sudut, bis: { x: bis.x / lb, y: bis.y / lb } };
 }
 
-// Lengkung untuk sudut P. Null kalau panjang segmen tidak cukup.
+// Lengkung untuk sudut P. Null kalau lengkung memakai lebih dari setengah panjang salah satu segmen.
+// Aturan setengah segmen: dua lengkung yang berbagi satu segmen tidak akan saling menimpa.
 function busurDariGeometri(P, g) {
     const v = kecepatanBelok(g.belok);
     const R = jariBelok(v);
     const jarakTangen = R / Math.tan(g.sudut / 2);
-    if (jarakTangen > Math.min(g.l1, g.l2)) return null;
+    if (jarakTangen > 0.5 * Math.min(g.l1, g.l2)) return null;
 
     const T1 = { x: P.x + g.u1.x * jarakTangen, y: P.y + g.u1.y * jarakTangen };
     const T2 = { x: P.x + g.u2.x * jarakTangen, y: P.y + g.u2.y * jarakTangen };
@@ -1021,34 +1027,24 @@ function busurDariGeometri(P, g) {
     return { T1, T2, titik };
 }
 
-// Lintasan tikungan diperlebar: titik sudut digeser menjauh dari dalam tikungan
-// sampai lengkung muat. Lebar pita tetap; lintasannya yang memanjang.
-// Sudut di bawah ambang pita dibuang: titiknya tidak dimasukkan, jadi rute lurus melewatinya.
+// Lintasan tikungan: setiap titik sudut diproses berurutan.
+// - Sudut di bawah ambang pita dibuang (rute lurus melewatinya).
+// - Sudut di bawah AMBANG_BELOK dibiarkan tajam.
+// - Sudut lain dilengkungkan jika lengkungnya muat dalam setengah segmen.
+// - Kalau tidak muat, sudut dibiarkan tajam. Titik tidak lagi digeser keluar, jadi tidak ada lonjakan.
 function lebarkanTikungan(pts) {
     if (pts.length < 3) return pts;
-    const ambang = ambangPitaRad();
+    const ambangBuang = ambangPitaRad();
     const out = [pts[0]];
     for (let i = 1; i < pts.length - 1; i++) {
-        const A = pts[i - 1], B = pts[i + 1];
-        let P = pts[i];
-
-        const g0 = geometriTikungan(A, P, B);
-        if (g0 && g0.belok < ambang) continue;       // sudut kecil: dibuang
-
-        let busur = null;
-        for (let k = 0; k <= LEBAR_LANGKAH_MAKS; k++) {
-            const g = geometriTikungan(A, P, B);
-            if (!g || g.belok < AMBANG_BELOK) break;      // lurus atau tidak bisa dihitung
-            busur = busurDariGeometri(P, g);
-            if (busur) break;                             // lengkung sudah muat
-            // Tidak muat: geser P keluar dari dalam tikungan
-            P = { x: P.x - g.bis.x * LEBAR_LANGKAH, y: P.y - g.bis.y * LEBAR_LANGKAH };
-        }
-        if (busur) {
-            out.push(busur.T1, ...busur.titik.slice(1, -1), busur.T2);
-        } else {
-            out.push(P);                                  // titik (mungkin sudah digeser)
-        }
+        const A = pts[i - 1], P = pts[i], B = pts[i + 1];
+        const g = geometriTikungan(A, P, B);
+        if (!g) { out.push(P); continue; }                       // tidak bisa dihitung: dibiarkan
+        if (g.belok < ambangBuang) continue;                     // sudut sangat kecil: dibuang
+        if (g.belok < AMBANG_BELOK) { out.push(P); continue; }   // belok kecil: tetap tajam
+        const busur = busurDariGeometri(P, g);
+        if (!busur) { out.push(P); continue; }                   // tidak muat: tetap tajam
+        out.push(busur.T1, ...busur.titik.slice(1, -1), busur.T2);
     }
     out.push(pts[pts.length - 1]);
     return out;
@@ -1393,7 +1389,7 @@ function gambarHUD() {
         baris.push('Torsi samping maks: ' + (fisika.tauSamping / 1e6).toFixed(1) + ' juta N·m');
         baris.push('Laju putar fisika: ' + fisika.omegaFisika.toFixed(3) + ' rad/s');
         baris.push('Batas laju putar: ' + OMEGA_KENDALI.toFixed(3) + ' rad/s');
-        baris.push('Ambang pita: ' + (ambangPitaRad() * 180 / Math.PI).toFixed(1) + '°');
+        baris.push('Ambang pita: ' + (ambangPitaRad() * 180 / Math.PI).toFixed(1) + '° / ' + tolSederhana().toFixed(0) + ' px');
         baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
         baris.push('Laju putar: ' + kapal.w.toFixed(3) + ' rad/s');
         baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
