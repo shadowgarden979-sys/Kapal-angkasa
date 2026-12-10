@@ -128,8 +128,8 @@ const FAKTOR_SUDUT = [
 // Batas jalur: lunak = mulai koreksi, keras = tepi pita
 const KOREKSI_TEPI = 0.5;              // bagian dari setengah pita untuk batas lunak
 
-// Data jenis kapal. Batas kecepatan tidak lagi berupa angka tetap: dihitung dari fisika kapal.
-const JENIS_AKTIF = { omega: 0.05 };   // rad/s, laju putar maksimum kruiser
+// Data jenis kapal. Dipakai untuk geometri pita dan profil tikungan (tidak berubah).
+const JENIS_AKTIF = { omega: 0.05 };   // rad/s, laju putar acuan untuk geometri dan profil tikungan
 
 const ASET = {
     kerangka: 'kerangkakruiser-384x528px.png',
@@ -163,7 +163,9 @@ const gbr = {};
 const bentuk = {};          // nama -> { rot[4], flip[4], fw, fh, minI, minJ }
 let AREA = AREA_DEF;
 let comps = [];             // { id, ox, oy, rot, flip, permanen }
-let fisika = null;          // { m (kg), I, cmx, cmy, nInti, th[], remMax, dorongMaju, totalFmax, n, nzUtama, nzSamping }
+let fisika = null;          // { m (kg), I, cmx, cmy, nInti, th[], remMax, dorongMaju, totalFmax, n, nzUtama, nzSamping, tauSamping, omegaFisika }
+// Batas laju putar untuk kendali, dihitung dari fisika kapal (torsi pendorong samping dibagi inersia dan hambatan putar)
+let OMEGA_KENDALI = JENIS_AKTIF.omega;
 const kapal = {
     x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0,
     rute: [], seg: 0, target: null,
@@ -504,6 +506,15 @@ function hitungFisika() {
     // Total gaya maksimum semua pendorong, untuk menghitung fraksi daya suara
     const totalFmax = th.reduce((s, t) => s + t.fmax, 0);
 
+    // Torsi maksimum pendorong samping: jumlah |lengan x gaya| tiap pendorong (batas atas, dalam N·m).
+    // Lengan dihitung di badan kapal, jadi tidak berubah saat kapal berputar.
+    const tauSamping = th
+        .filter(t => t.tipe === 'samping')
+        .reduce((s, t) => s + Math.abs(t.lx * t.dy - t.ly * t.dx) * t.fmax, 0);
+    // Laju putar yang tercapai: torsi dibagi hambatan putar (tanpa gaya lain), dalam rad/s
+    const omegaFisika = (I > 0 && tauSamping > 0) ? tauSamping / (I * HAMBAT_PUTAR) : 0;
+    OMEGA_KENDALI = omegaFisika > 0 && isFinite(omegaFisika) ? omegaFisika : JENIS_AKTIF.omega;
+
     // Rata-rata lebar nozzle per tipe, untuk HUD
     const rataNw = tipe => {
         const a = th.filter(t => t.tipe === tipe);
@@ -513,7 +524,9 @@ function hitungFisika() {
     fisika = {
         m: n * KG_SEL, I, cmx, cmy, nInti, th, remMax, dorongMaju, totalFmax, n,
         nzUtama: rataNw('utama'),
-        nzSamping: rataNw('samping')
+        nzSamping: rataNw('samping'),
+        tauSamping,
+        omegaFisika
     };
 }
 
@@ -799,8 +812,8 @@ function autopilot(m, I) {
     const Fx = m * kv * (vdx - k.vx) + HAMBAT * m * k.vx;
     const Fy = m * kv * (vdy - k.vy) + HAMBAT * m * k.vy;
 
-    // Torsi menuju laju putar yang diinginkan, dibatasi laju putar maksimum (anti-berputar)
-    const wDes = clamp(KH * e, -JENIS_AKTIF.omega, JENIS_AKTIF.omega);
+    // Torsi menuju laju putar yang diinginkan, dibatasi laju putar dari fisika kapal
+    const wDes = clamp(KH * e, -OMEGA_KENDALI, OMEGA_KENDALI);
     const tau = I * KD * (wDes - k.w);
     return { Fx, Fy, tau };
 }
@@ -913,10 +926,10 @@ function langkah(dt) {
     kapal.x += kapal.vx * dt;
     kapal.y += kapal.vy * dt;
 
-    // Rotasi, dengan laju putar dibatasi
+    // Rotasi, dengan laju putar dibatasi oleh fisika kapal
     const alpha = tau * ROT_FAKTOR / I - HAMBAT_PUTAR * kapal.w;
     kapal.w += alpha * dt;
-    kapal.w = clamp(kapal.w, -JENIS_AKTIF.omega, JENIS_AKTIF.omega);
+    kapal.w = clamp(kapal.w, -OMEGA_KENDALI, OMEGA_KENDALI);
     kapal.th += kapal.w * dt;
 
     // Pengukuran perlambatan nyata saat rem penuh. Hasilnya dipakai untuk rencana berikutnya.
@@ -1361,6 +1374,10 @@ function gambarHUD() {
         const aktif = fisika.th.filter(t => t.t > 0.05).length;
         baris.push('Kapal: ' + kapal.namaDesain);
         baris.push('Massa: ' + Math.round(fisika.m / 1000).toLocaleString('id-ID') + ' ton');
+        baris.push('Inersia: ' + (fisika.I / 1e9).toFixed(1) + ' x 10^9 kg·m²');
+        baris.push('Torsi samping maks: ' + (fisika.tauSamping / 1e6).toFixed(1) + ' juta N·m');
+        baris.push('Laju putar fisika: ' + fisika.omegaFisika.toFixed(3) + ' rad/s');
+        baris.push('Batas laju putar: ' + OMEGA_KENDALI.toFixed(3) + ' rad/s');
         baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
         baris.push('Laju putar: ' + kapal.w.toFixed(3) + ' rad/s');
         baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
