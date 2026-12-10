@@ -9,8 +9,8 @@
 html,body{margin:0;padding:0;background:#07080d;color:#fde68a;font-family:monospace;min-height:100%}
 body{padding:16px}
 h1{font-size:16px;margin:0 0 12px 0}
-#area{background:#000;border:2px solid #fde68a;border-radius:6px;height:360px;position:relative;overflow:hidden;display:flex;align-items:flex-end;justify-content:center}
-#kanvas{image-rendering:auto;display:block}
+#area{background:#000;border:2px solid #fde68a;border-radius:6px;height:360px;position:relative;overflow:hidden}
+#kanvas{display:block;width:100%;height:100%}
 #info{margin:10px 0;font-size:13px;line-height:1.5}
 .bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;border-radius:4px;min-height:44px;cursor:pointer}
@@ -29,6 +29,8 @@ button.aktif{background:#fde68a;color:#07080d}
 
 <div id="info">
     <div id="frameInfo">Frame: -</div>
+    <div id="zoomInfo">Zoom: -</div>
+    <div id="ukuranInfo">Lebar api: - px dunia</div>
     <div id="fpsInfo">FPS: -</div>
 </div>
 
@@ -45,14 +47,28 @@ button.aktif{background:#fde68a;color:#07080d}
 <div id="strip"></div>
 
 <script>
+// ==========================================
+// KONFIGURASI (sama dengan tes kapal)
+// ==========================================
 const FILE_API = 'animasiapipendorong.png';
 const FRAME_W = 112;
 const FRAME_H = 256;
 const JUMLAH_FRAME = 8;
 
-let skala = 1;
+const NOZZLE_PX = 32;                       // lebar nozzle pendorong utama (px dunia)
+const API_SISI = 1;                         // api lebih sempit 1 px tiap sisi
+const LEBAR_API = NOZZLE_PX - API_SISI * 2; // 30 px dunia
+const TINGGI_API = LEBAR_API * FRAME_H / FRAME_W; // rasio frame dipertahankan
+
+const ZOOM_MIN = 0.05, ZOOM_MAKS = 3, ZOOM_LANGKAH = 1.25;
+const ZOOM_AWAL = 0.6;                      // sama dengan kamera.s di tes kapal
+
+// ==========================================
+// STATUS
+// ==========================================
+let zoom = ZOOM_AWAL;
 let fps = 10;
-let main = true;          // true = berputar, false = dijeda
+let main = true;
 let frameSekarang = 0;
 let akumulasi = 0;
 let terakhir = performance.now();
@@ -63,19 +79,47 @@ const ctx = kanvas.getContext('2d');
 const area = document.getElementById('area');
 const pesanEl = document.getElementById('pesan');
 
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function tampilPesan(t) { pesanEl.textContent = t; }
 
-function ukuranKanvas() {
-    kanvas.width = FRAME_W * skala;
-    kanvas.height = FRAME_H * skala;
+function ukuranUlang() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = area.clientWidth, h = area.clientHeight;
+    kanvas.width = Math.round(w * dpr);
+    kanvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    gambar();
 }
 
-function gambarFrame(k) {
-    ctx.clearRect(0, 0, kanvas.width, kanvas.height);
+function gambar() {
+    const w = area.clientWidth, h = area.clientHeight;
+    ctx.clearRect(0, 0, w, h);
     if (!img) return;
-    ctx.drawImage(img, k * FRAME_W, 0, FRAME_W, FRAME_H, 0, 0, FRAME_W * skala, FRAME_H * skala);
-    document.getElementById('frameInfo').textContent = 'Frame: ' + (k + 1) + ' / ' + JUMLAH_FRAME;
-    document.querySelectorAll('.frame').forEach((el, i) => el.classList.toggle('aktif', i === k));
+
+    // Pangkal api (nozzle) di sepertiga atas area, api mengarah ke bawah
+    const ox = w / 2, oy = h * 0.3;
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(zoom, zoom);
+
+    // Garis acuan lebar nozzle 32 px
+    ctx.strokeStyle = 'rgba(253,230,138,0.6)';
+    ctx.lineWidth = 1 / zoom;
+    ctx.beginPath();
+    ctx.moveTo(-NOZZLE_PX / 2, 0);
+    ctx.lineTo(NOZZLE_PX / 2, 0);
+    ctx.stroke();
+
+    // Frame api, diskalakan ke lebar 30 px dunia dengan pangkal di nozzle
+    ctx.drawImage(img, frameSekarang * FRAME_W, 0, FRAME_W, FRAME_H,
+                  -LEBAR_API / 2, 0, LEBAR_API, TINGGI_API);
+    ctx.restore();
+
+    document.getElementById('frameInfo').textContent = 'Frame: ' + (frameSekarang + 1) + ' / ' + JUMLAH_FRAME;
+    document.getElementById('zoomInfo').textContent = 'Zoom: ' + zoom.toFixed(2) + ' (sama dengan tes kapal)';
+    document.getElementById('ukuranInfo').textContent = 'Lebar api: ' + LEBAR_API + ' px dunia, tinggi: ' + TINGGI_API.toFixed(0) + ' px dunia';
+    document.querySelectorAll('.frame').forEach((el, i) => el.classList.toggle('aktif', i === frameSekarang));
 }
 
 function buatStrip() {
@@ -86,8 +130,7 @@ function buatStrip() {
         kotak.className = 'frame';
         const c = document.createElement('canvas');
         c.width = FRAME_W; c.height = FRAME_H;
-        const g = c.getContext('2d');
-        g.drawImage(img, k * FRAME_W, 0, FRAME_W, FRAME_H, 0, 0, FRAME_W, FRAME_H);
+        c.getContext('2d').drawImage(img, k * FRAME_W, 0, FRAME_W, FRAME_H, 0, 0, FRAME_W, FRAME_H);
         kotak.appendChild(c);
         wadah.appendChild(kotak);
     }
@@ -103,7 +146,7 @@ function loop(now) {
             akumulasi -= langkahDetik;
             frameSekarang = (frameSekarang + 1) % JUMLAH_FRAME;
         }
-        gambarFrame(frameSekarang);
+        gambar();
     }
     requestAnimationFrame(loop);
 }
@@ -115,22 +158,33 @@ function aturFps(nilai) {
     document.getElementById('btnFps12').classList.toggle('aktif', fps === 12);
 }
 
-function aturSkala(s) {
-    skala = Math.max(1, Math.min(4, s));
-    ukuranKanvas();
-    gambarFrame(frameSekarang);
+function aturZoom(z) {
+    zoom = clamp(z, ZOOM_MIN, ZOOM_MAKS);
+    gambar();
 }
 
+// ==========================================
+// KONTROL
+// ==========================================
 document.getElementById('btnPlay').addEventListener('click', () => {
     main = !main;
     document.getElementById('btnPlay').textContent = main ? 'Jeda' : 'Putar';
 });
 document.getElementById('btnFps10').addEventListener('click', () => aturFps(10));
 document.getElementById('btnFps12').addEventListener('click', () => aturFps(12));
-document.getElementById('btnZin').addEventListener('click', () => aturSkala(skala + 1));
-document.getElementById('btnZout').addEventListener('click', () => aturSkala(skala - 1));
+document.getElementById('btnZin').addEventListener('click', () => aturZoom(zoom * ZOOM_LANGKAH));
+document.getElementById('btnZout').addEventListener('click', () => aturZoom(zoom / ZOOM_LANGKAH));
 
-// Muat sheet PNG
+area.addEventListener('wheel', e => {
+    e.preventDefault();
+    aturZoom(e.deltaY < 0 ? zoom * ZOOM_LANGKAH : zoom / ZOOM_LANGKAH);
+}, { passive: false });
+
+window.addEventListener('resize', ukuranUlang);
+
+// ==========================================
+// MUAT SHEET
+// ==========================================
 const im = new Image();
 im.onload = () => {
     if (im.naturalWidth !== FRAME_W * JUMLAH_FRAME || im.naturalHeight !== FRAME_H) {
@@ -140,11 +194,9 @@ im.onload = () => {
         tampilPesan('');
     }
     img = im;
-    skala = 2;
-    ukuranKanvas();
     aturFps(10);
     buatStrip();
-    gambarFrame(0);
+    ukuranUlang();
     requestAnimationFrame(loop);
 };
 im.onerror = () => {
