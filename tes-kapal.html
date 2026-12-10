@@ -67,6 +67,11 @@ const FILE_DAFTAR = 'daftar-kapal.json';
 const ID_UTAMA = 'pendorong32x48';
 const ID_SAMPING = 'samping16x16';
 const NOZZLE_DEFAULT_PX = 16;          // lebar nozzle cadangan kalau pengukuran gagal (1 sel = 16 m)
+const NOZZLE_BAND = 8;                 // px: baris dalam jarak ini dari ujung semburan dipakai untuk lebar nozzle
+const TEPI_API = 2;                    // px: lebar api = lebar nozzle dikurangi tepi ini (total)
+
+// Profil kecepatan
+const PROFIL_WINDOW = 150;             // px: jendela panjang lintasan untuk menghitung kelengkungan
 
 // Suara pendorong: crossfade terjadwal dengan Web Audio API
 const SFX_SRC = 'suara-pendorong.mp3';
@@ -110,11 +115,11 @@ const FAKTOR_SUDUT = [
     { maks: Infinity, f: 0.45 }
 ];
 
-// Batas jalur: lunak = mulai koreksi, keras = tepi pita (dan batas kecepatan turun)
+// Batas jalur: lunak = mulai koreksi, keras = tepi pita
 const KOREKSI_TEPI = 0.5;              // bagian dari setengah pita untuk batas lunak
 
-// Data jenis kapal yang dipakai untuk belok. Kruiser: lurus 40 m/s, laju putar 0.05 rad/s
-const JENIS_AKTIF = { lurus: 40, omega: 0.05 };
+// Data jenis kapal. Batas lurus tidak lagi dipasang: kecepatan ditentukan fisika kapal.
+const JENIS_AKTIF = { omega: 0.05 };   // rad/s, laju putar maksimum kruiser
 
 const ASET = {
     kerangka: 'kerangkakruiser-384x528px.png',
@@ -157,7 +162,9 @@ const kapal = {
     mengerem: false,        // true saat fase rem aktif
     remPenuh: false,        // true saat rem penuh (kecepatan harus turun ke nol)
     mode: 'diam',           // 'diam' | 'jalan' | 'akhir' | 'rem' | 'tahan' | 'lewat'
-    vPuncak: 0,             // laju puncak rencana untuk rute ini (m/s)
+    vPuncak: 0,             // laju puncak profil untuk rute ini (m/s)
+    vFisik: 0,              // batas dari hambatan dan gaya dorong maju (m/s)
+    profil: null,           // { vs[], s[], L, ... } profil kecepatan per titik rute
     aRemTeori: 0,           // perlambatan teori dari gaya rem terpasang (m/s²)
     aRemUkur: 0,            // perlambatan yang diukur dari kapal sebenarnya (m/s²), diperbarui saat rem
     aRemPakai: 0,           // perlambatan yang dipakai untuk rencana, dibatasi antara SKALA_REM_MIN dan teori
@@ -450,8 +457,8 @@ function bentukDariDesain(d) {
 // 5. FISIKA: MASSA, INERSIA, DAN PENDORONG
 // ==========================================
 // Ukur lubang semburan dari piksel gambar pendorong yang sudah diputar dan dicerminkan.
-// Lubang = piksel aktif paling jauh searah semburan. Hasilnya dalam px dunia relatif COM.
-// Lebar = rentang piksel tegak lurus semburan di baris lubang itu.
+// Lubang = titik tengah piksel paling jauh searah semburan.
+// Lebar = rentang tegak lurus semburan, diambil dari baris terlebar dalam NOZZLE_BAND px dari ujung.
 function ukurNozzle(c, cmx, cmy, ex, ey) {
     const s = sh(c);
     const cv = s.canvas;
@@ -476,26 +483,30 @@ function ukurNozzle(c, cmx, cmy, ex, ey) {
     }
     if (pts.length === 0) return fallback;
 
-    // Ambil piksel dalam satu piksel dari titik paling jauh (ujung semburan)
+    // Titik lubang: piksel dalam satu piksel dari ujung semburan
     const ujung = pts.filter(p => p[2] >= best - 1);
     let sx0 = 0, sy0 = 0;
     for (const p of ujung) { sx0 += p[0]; sy0 += p[1]; }
     const cx = sx0 / ujung.length, cy = sy0 / ujung.length;
 
-    // Lebar: rentang tegak lurus semburan
+    // Lebar: baris (berdasarkan jarak ke ujung) yang rentang tegak lurusnya paling lebar
     const px0 = -ey, py0 = ex;
-    let minP = Infinity, maksP = -Infinity;
-    for (const p of ujung) {
+    const baris = new Map();
+    for (const p of pts) {
+        if (p[2] < best - NOZZLE_BAND) continue;
+        const key = Math.round(p[2]);
         const q = p[0] * px0 + p[1] * py0;
-        if (q < minP) minP = q;
-        if (q > maksP) maksP = q;
+        const r = baris.get(key);
+        if (!r) baris.set(key, { min: q, maks: q });
+        else { if (q < r.min) r.min = q; if (q > r.maks) r.maks = q; }
     }
-    const lebar = Math.max(1, Math.round(maksP - minP + 1));
+    let lebarMaks = 1;
+    for (const r of baris.values()) lebarMaks = Math.max(lebarMaks, r.maks - r.min + 1);
 
     return {
         x: c.ox * C + cx - cmx,
         y: c.oy * C + cy - cmy,
-        w: lebar
+        w: Math.round(lebarMaks)
     };
 }
 
@@ -562,14 +573,14 @@ function hitungFisika() {
     };
 }
 
-// Kecepatan belok yang aman untuk sudut tikungan tertentu (dari file 2)
+// Kecepatan belok untuk sudut tikungan tertentu, dipakai saat melengkungkan sudut rute (geometri)
 function kecepatanBelok(besarSudut) {
     const belokMaks = A_LATERAL / JENIS_AKTIF.omega;
     let f = FAKTOR_SUDUT[FAKTOR_SUDUT.length - 1].f;
     for (const t of FAKTOR_SUDUT) {
         if (besarSudut <= t.maks) { f = t.f; break; }
     }
-    return Math.min(belokMaks, JENIS_AKTIF.lurus * f);
+    return belokMaks * f;
 }
 
 // Jari-jari belok dari kecepatan belok
@@ -577,14 +588,86 @@ function jariBelok(v) {
     return v / JENIS_AKTIF.omega;
 }
 
-// Perlambatan maju dari gaya pendorong maju (dengan faktor pengaman)
-function aMajuAman(m) {
-    return Math.max(0.05, FAKTOR_REM * fisika.dorongMaju / m);
+// ==========================================
+// 6. PROFIL KECEPATAN: BATAS FISIKA DI SEPANJANG RUTE
+// ==========================================
+// Batas dari hambatan: gaya dorong maju dibagi hambatan linear. Daya inti juga ikut membatasi.
+function batasHambatan() {
+    const f = fisika;
+    const tMaks = Math.min(f.dorongMaju, 2 * f.nInti * DAYA_SEL / V_E);
+    return { tMaks, vFisik: tMaks / (HAMBAT * f.m), aAcc: Math.max(0.05, FAKTOR_REM * tMaks / f.m) };
 }
 
-// ==========================================
-// 6. RENCANA RUTE: LAJU PUNCAK DAN TITIK MULAI REM
-// ==========================================
+// Profil kecepatan minimum waktu untuk satu rute:
+// 1. Batas tiap titik = min(batas hambatan, batas tikungan dari kelengkungan lintasan).
+// 2. Maju: kapal mempercepat sebisanya dari kecepatan awal, tidak melewati batas tiap titik.
+// 3. Mundur: dari tujuan (kecepatan 0), kecepatan dibatasi kemampuan rem.
+// Hasil: kecepatan tertinggi di tiap titik yang tetap bisa berhenti tepat di tujuan.
+function hitungProfil(list, v0, aRem) {
+    const n = list.length;
+    const { vFisik, aAcc } = batasHambatan();
+
+    // Panjang lintasan sampai tiap titik
+    const s = [0];
+    for (let i = 1; i < n; i++) s.push(s[i - 1] + dist(list[i - 1], list[i]));
+    const L = s[n - 1];
+
+    // Sudut belok di tiap titik rute
+    const belok = new Array(n).fill(0);
+    for (let j = 1; j < n - 1; j++) {
+        const a1 = Math.atan2(list[j].y - list[j - 1].y, list[j].x - list[j - 1].x);
+        const a2 = Math.atan2(list[j + 1].y - list[j].y, list[j + 1].x - list[j].x);
+        belok[j] = Math.abs(sudutSelisih(a2, a1));
+    }
+
+    // Batas tikungan: kelengkungan = total belok dalam jendela PROFIL_WINDOW dibagi panjangnya
+    const batasTikung = new Array(n);
+    for (let i = 0; i < n; i++) {
+        const a = Math.max(0, s[i] - PROFIL_WINDOW), b = Math.min(L, s[i] + PROFIL_WINDOW);
+        let jumlah = 0;
+        for (let j = 0; j < n; j++) if (s[j] >= a && s[j] <= b) jumlah += belok[j];
+        const panjang = b - a;
+        const k = panjang > 1 ? jumlah / panjang : 0;
+        let v = vFisik;
+        if (k > 1e-6) v = Math.min(v, Math.sqrt(A_LATERAL / k), JENIS_AKTIF.omega / k);
+        batasTikung[i] = v;
+    }
+
+    // Maju
+    const vf = new Array(n);
+    vf[0] = Math.min(batasTikung[0], v0);
+    for (let i = 1; i < n; i++) {
+        vf[i] = Math.min(batasTikung[i], Math.sqrt(vf[i - 1] * vf[i - 1] + 2 * aAcc * (s[i] - s[i - 1])));
+    }
+
+    // Mundur dari tujuan
+    const vb = new Array(n);
+    vb[n - 1] = 0;
+    for (let i = n - 2; i >= 0; i--) {
+        vb[i] = Math.min(vf[i], Math.sqrt(vb[i + 1] * vb[i + 1] + 2 * aRem * (s[i + 1] - s[i])));
+    }
+
+    // Titik mulai rem: titik pertama tempat batas rem mulai mengikat
+    let jarakRem = 0;
+    for (let i = 0; i < n; i++) {
+        if (vb[i] < vf[i] - 1e-6) { jarakRem = L - s[i]; break; }
+    }
+
+    let vmaks = 0;
+    for (const v of vb) if (v > vmaks) vmaks = v;
+
+    return { vs: vb, s, L, vmaks, vFisik, aAcc, aRem, jarakRem };
+}
+
+// Batas profil di posisi proyeksi kapal pada rute (nilai terkecil dari dua ujung segmen)
+function batasProfilDi(p) {
+    const P = kapal.profil;
+    if (!P || !p) return Infinity;
+    const i = p.seg;
+    if (i + 1 >= P.vs.length) return P.vs[P.vs.length - 1];
+    return Math.min(P.vs[i], P.vs[i + 1]);
+}
+
 // Titik di pita yang berjarak d dari titik akhir (dihitung mundur sepanjang rute)
 function titikDariAkhir(list, d) {
     let sisa = 0;
@@ -606,19 +689,19 @@ function titikDariAkhir(list, d) {
 // Perlambatan dimulai dari nilai awal yang konservatif, lalu diperbarui dari pengukuran saat rem.
 function hitungRencana(list) {
     const m = fisika.m;
-    const L = panjangDaftar(list);
     const aTeori = Math.max(0.05, FAKTOR_REM * fisika.remMax / m);
     const aAwal = Math.max(0.05, aTeori * SKALA_REM_AWAL);
-    const aM = aMajuAman(m);
-    const vP = Math.min(JENIS_AKTIF.lurus, Math.sqrt(L / (1 / (2 * aM) + 1 / (2 * aAwal))));
-    const jarakRem = Math.min(L, vP * vP / (2 * aAwal));
+    const v0 = Math.hypot(kapal.vx, kapal.vy);
+    const P = hitungProfil(list, v0, aAwal);
 
     kapal.aRemTeori = aTeori;
     kapal.aRemUkur = aAwal;
     kapal.aRemPakai = aAwal;
-    kapal.vPuncak = vP;
-    kapal.jarakRem = jarakRem;
-    kapal.titikMulaiRem = titikDariAkhir(list, jarakRem);
+    kapal.profil = P;
+    kapal.vFisik = P.vFisik;
+    kapal.vPuncak = P.vmaks;
+    kapal.jarakRem = P.jarakRem;
+    kapal.titikMulaiRem = titikDariAkhir(list, P.jarakRem);
 }
 
 // Panjang total sebuah daftar titik
@@ -639,10 +722,10 @@ function arahSegmen(p) {
 
 // Kendali gerak. Urutan keputusan:
 // 1. Dalam radius: kendalikan posisi menuju pusat tujuan, dan luruskan arah ke bayangan.
-// 2. Lewat tujuan: rem lurus dulu sampai pelan, baru berputar menuju bayangan. Tidak boleh berputar sambil melaju.
+// 2. Lewat tujuan: rem lurus dulu sampai pelan, baru berputar menuju bayangan.
 // 3. Fase rem: mulai saat sisa pita sama dengan jarak rem terhitung dari kecepatan sekarang.
 //    Kecepatan dibatasi kurva sqrt(2 · aRem · sisa) dan dipaksa turun, tanpa peduli arah kapal.
-// 4. Jalan: ikuti pita, koreksi tepi, batas belok.
+// 4. Jalan: ikuti pita, koreksi tepi, dan batasi kecepatan dengan profil fisika.
 function autopilot(m, I) {
     const k = kapal;
     let hd = k.th, kv = KV;
@@ -666,6 +749,8 @@ function autopilot(m, I) {
             k.seg = 0;
             k.mode = 'diam';
             k.vPuncak = 0;
+            k.vFisik = 0;
+            k.profil = null;
             k.jarakRem = 0;
             k.titikMulaiRem = null;
             tampilPesan('Sampai di tujuan');
@@ -742,9 +827,10 @@ function autopilot(m, I) {
 
                 const besarErr = Math.abs(sudutSelisih(hd, k.th));
                 k.belok = besarErr > AMBANG_BELOK;
-                let vT = k.belok ? kecepatanBelok(besarErr) : JENIS_AKTIF.lurus;
+
+                // Kecepatan = batas profil fisika di titik ini, dan kurva rem
+                let vT = batasProfilDi(proj);
                 if (proj && Math.abs(sim) > LEBAR_PITA / 2) vT = Math.min(vT, kecepatanBelok(Math.PI / 2));
-                if (k.vPuncak > 0) vT = Math.min(vT, k.vPuncak);
                 vT = Math.min(vT, vEnv);
                 vdx = Math.sin(hd) * vT; vdy = -Math.cos(hd) * vT;
                 kv = kecepatan > vT ? KV_REM : KV;
@@ -764,7 +850,7 @@ function autopilot(m, I) {
     return { Fx, Fy, tau };
 }
 
-// Alokasi terpadu (dari patch): memilih kombinasi pendorong yang paling mendekati
+// Alokasi terpadu: memilih kombinasi pendorong yang paling mendekati
 // tiga permintaan sekaligus, yaitu gaya X, gaya Y, dan torsi, dengan batas 0..1 per pendorong.
 function alokasi(Fx, Fy, tau) {
     const th = fisika.th;
@@ -1050,7 +1136,7 @@ function previewList() {
 }
 
 // Pasang rute: sederhanakan, lalu lebarkan tikungan. Tujuan = titik terakhir, dengan arah hadap.
-// Rencana perjalanan (laju puncak, titik mulai rem) dihitung di sini.
+// Rencana perjalanan (profil kecepatan, titik mulai rem) dihitung di sini.
 function kunciJalur() {
     let list = sederhanakan(previewList());
     if (list.length < 2) return;
@@ -1072,6 +1158,8 @@ function resetGerak() {
     kapal.remPenuh = false;
     kapal.mode = 'diam';
     kapal.vPuncak = 0;
+    kapal.vFisik = 0;
+    kapal.profil = null;
     kapal.aRemTeori = 0;
     kapal.aRemUkur = 0;
     kapal.aRemPakai = 0;
@@ -1214,7 +1302,7 @@ function gambarJalur() {
 }
 
 // Api pendorong: hanya bagian piksel yang aktif, dipotong dari bawah
-// supaya pangkal api tetap di lubang semburan. Lebar api = lebar nozzle hasil ukur.
+// supaya pangkal api tetap di lubang semburan. Lebar api = lebar nozzle dikurangi tepi.
 // Dipanggil di dalam transformasi kapal, jadi koordinatnya dalam satuan dunia.
 function gambarApi(f, waktu) {
     const img = gbr.efek;
@@ -1228,7 +1316,7 @@ function gambarApi(f, waktu) {
         const kedip = clamp(0.8 + 0.1 * Math.sin(waktu * 0.03) + 0.1 * Math.sin(waktu * 0.047 + i * 1.7), 0.6, 1);
         const goyang = Math.sin(waktu * 0.015 + i * 0.5) * 0.4;
         const rot = Math.sin(waktu * 0.02 + i) * (0.7 * Math.PI / 180);
-        const lebarTampil = Math.max(4, t.nw || NOZZLE_DEFAULT_PX);
+        const lebarTampil = Math.max(4, (t.nw || NOZZLE_DEFAULT_PX) - TEPI_API);
         const skala = lebarTampil / box.w;
         const tinggiSumber = box.h * fraksi * nyalaKecil;
         const sy0 = box.y + box.h - tinggiSumber;
@@ -1311,12 +1399,15 @@ function gambarHUD() {
             const proj = proyeksiDariSeg(kapal.seg);
             const sisa = proj ? sisaRute(proj) : dist(kapal, kapal.target);
             const selisihArah = Math.abs(sudutSelisih(kapal.target.th, kapal.th)) * 180 / Math.PI;
+            const kurvaRem = Math.sqrt(2 * kapal.aRemPakai * Math.max(0, sisa));
             baris.push('Pita sisa: ' + sisa.toFixed(0) + ' px');
             baris.push('Mulai rem: ' + kapal.jarakRem.toFixed(0) + ' px sebelum tujuan');
             baris.push('Perlambatan teori: ' + kapal.aRemTeori.toFixed(2) + ' m/s²');
             baris.push('Perlambatan pakai: ' + kapal.aRemPakai.toFixed(2) + ' m/s²');
-            baris.push('Batas kecepatan: ' + Math.sqrt(2 * kapal.aRemPakai * Math.max(0, sisa)).toFixed(1) + ' m/s');
-            baris.push('Laju puncak rencana: ' + kapal.vPuncak.toFixed(1) + ' m/s');
+            baris.push('Batas hambatan: ' + kapal.vFisik.toFixed(1) + ' m/s');
+            baris.push('Batas profil di sini: ' + batasProfilDi(proj).toFixed(1) + ' m/s');
+            baris.push('Kurva rem sekarang: ' + kurvaRem.toFixed(1) + ' m/s');
+            baris.push('Laju puncak profil: ' + kapal.vPuncak.toFixed(1) + ' m/s');
             baris.push('Mode: ' + kapal.mode);
             baris.push('Jarak tujuan: ' + dist(kapal, kapal.target).toFixed(0) + ' px (radius ' + tolRadius().toFixed(0) + ')');
             baris.push('Selisih arah: ' + selisihArah.toFixed(1) + '° (maks 5°)');
