@@ -654,13 +654,21 @@ function hitungProfil(list, v0, aRem) {
     return { vs: vb, s, L, vmaks, vFisik, aAcc, aRem, jarakRem };
 }
 
-// Batas profil di posisi proyeksi kapal pada rute (nilai terkecil dari dua ujung segmen)
+// Batas profil di posisi proyeksi kapal (p = { seg, x, y }).
+// Di dalam segmen, batas naik dari ujung awal dengan percepatan, lalu turun menuju ujung akhir
+// mengikuti kurva rem. Hasilnya nilai terkecil dari dua batas itu.
 function batasProfilDi(p) {
     const P = kapal.profil;
     if (!P || !p) return Infinity;
     const i = p.seg;
     if (i + 1 >= P.vs.length) return P.vs[P.vs.length - 1];
-    return Math.min(P.vs[i], P.vs[i + 1]);
+    const a = P.vs[i], b = P.vs[i + 1];
+    const panjangSeg = P.s[i + 1] - P.s[i];
+    const dari = Math.min(panjangSeg, dist(kapal.rute[i], p));   // jarak dari awal segmen
+    const sisaSeg = Math.max(0, panjangSeg - dari);             // jarak ke akhir segmen
+    const vNaik = Math.sqrt(a * a + 2 * P.aAcc * dari);
+    const vTurun = Math.sqrt(b * b + 2 * P.aRem * sisaSeg);
+    return Math.min(vNaik, vTurun);
 }
 
 // Titik di pita yang berjarak d dari titik akhir (dihitung mundur sepanjang rute)
@@ -1396,6 +1404,7 @@ function gambarHUD() {
             const selisihArah = Math.abs(sudutSelisih(kapal.target.th, kapal.th)) * 180 / Math.PI;
             const bp = batasProfilDi(proj);
             baris.push('Pita sisa: ' + sisa.toFixed(0) + ' px');
+            baris.push('Segmen pita: ' + (proj ? proj.seg : '-') + ' dari ' + Math.max(0, kapal.rute.length - 2));
             baris.push('Mulai rem: ' + kapal.jarakRem.toFixed(0) + ' px sebelum tujuan');
             baris.push('Perlambatan teori: ' + kapal.aRemTeori.toFixed(2) + ' m/s²');
             baris.push('Perlambatan pakai: ' + kapal.aRemPakai.toFixed(2) + ' m/s²');
