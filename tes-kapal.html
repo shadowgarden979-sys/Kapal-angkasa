@@ -68,6 +68,7 @@ const ID_UTAMA = 'pendorong32x48';
 const ID_SAMPING = 'samping16x16';
 const NOZZLE_DEFAULT_PX = 16;          // lebar nozzle cadangan kalau pengukuran gagal (1 sel = 16 m)
 const PROFIL_WINDOW = 150;             // px: jendela panjang lintasan untuk menghitung kelengkungan (profil kecepatan)
+const API_SISI = 1;                    // px: api lebih sempit dari nozzle sebesar ini di tiap sisi (total 2 px)
 
 // Suara pendorong: crossfade terjadwal dengan Web Audio API
 const SFX_SRC = 'suara-pendorong.mp3';
@@ -453,8 +454,8 @@ function bentukDariDesain(d) {
 // 5. FISIKA: MASSA, INERSIA, DAN PENDORONG
 // ==========================================
 // Ukur lubang semburan dari piksel gambar pendorong yang sudah diputar dan dicerminkan.
-// Lubang = piksel aktif paling jauh searah semburan. Hasilnya dalam px dunia relatif COM.
-// Lebar = rentang piksel tegak lurus semburan di baris lubang itu.
+// Posisi lubang = piksel aktif paling jauh searah semburan (relatif COM).
+// Lebar nozzle = rentang seluruh piksel sprite yang tegak lurus semburan (bukan hanya baris ujung).
 function ukurNozzle(c, cmx, cmy, ex, ey) {
     const s = sh(c);
     const cv = s.canvas;
@@ -479,16 +480,16 @@ function ukurNozzle(c, cmx, cmy, ex, ey) {
     }
     if (pts.length === 0) return fallback;
 
-    // Ambil piksel dalam satu piksel dari titik paling jauh (ujung semburan)
+    // Posisi: rata-rata piksel dalam satu piksel dari titik paling jauh (ujung semburan)
     const ujung = pts.filter(p => p[2] >= best - 1);
     let sx0 = 0, sy0 = 0;
     for (const p of ujung) { sx0 += p[0]; sy0 += p[1]; }
     const cx = sx0 / ujung.length, cy = sy0 / ujung.length;
 
-    // Lebar: rentang tegak lurus semburan
+    // Lebar: rentang tegak lurus semburan, dari SELURUH piksel sprite
     const px0 = -ey, py0 = ex;
     let minP = Infinity, maksP = -Infinity;
-    for (const p of ujung) {
+    for (const p of pts) {
         const q = p[0] * px0 + p[1] * py0;
         if (q < minP) minP = q;
         if (q > maksP) maksP = q;
@@ -539,7 +540,7 @@ function hitungFisika() {
             ex, ey,
             dx: -ex, dy: -ey,                     // arah dorong = berlawanan semburan
             ax: nz.x, ay: nz.y,                   // titik lubang semburan (hasil ukur piksel)
-            nw: nz.w,                             // lebar lubang semburan (px = m)
+            nw: nz.w,                             // lebar nozzle (px = m)
             fmax: c.id === ID_UTAMA ? GAYA_UTAMA : GAYA_SAMPING,
             t: 0, wdx: 0, wdy: 0, wrx: 0, wry: 0, tq: 0
         });
@@ -1305,7 +1306,7 @@ function gambarJalur() {
 }
 
 // Api pendorong: hanya bagian piksel yang aktif, dipotong dari bawah
-// supaya pangkal api tetap di lubang semburan. Lebar api = lebar nozzle hasil ukur.
+// supaya pangkal api tetap di lubang semburan. Lebar api = lebar nozzle - 2 px (1 px tiap sisi).
 // Dipanggil di dalam transformasi kapal, jadi koordinatnya dalam satuan dunia.
 function gambarApi(f, waktu) {
     const img = gbr.efek;
@@ -1319,7 +1320,7 @@ function gambarApi(f, waktu) {
         const kedip = clamp(0.8 + 0.1 * Math.sin(waktu * 0.03) + 0.1 * Math.sin(waktu * 0.047 + i * 1.7), 0.6, 1);
         const goyang = Math.sin(waktu * 0.015 + i * 0.5) * 0.4;
         const rot = Math.sin(waktu * 0.02 + i) * (0.7 * Math.PI / 180);
-        const lebarTampil = Math.max(4, t.nw || NOZZLE_DEFAULT_PX);
+        const lebarTampil = Math.max(4, (t.nw || NOZZLE_DEFAULT_PX) - API_SISI * 2);
         const skala = lebarTampil / box.w;
         const tinggiSumber = box.h * fraksi * nyalaKecil;
         const sy0 = box.y + box.h - tinggiSumber;
