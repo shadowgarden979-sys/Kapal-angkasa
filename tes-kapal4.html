@@ -133,8 +133,9 @@ const AMBANG_PITA_FRAK = 0.02;         // 2% dari lebar pita = simpangan maks ak
 // Batas jalur: lunak = mulai koreksi, keras = tepi pita
 const KOREKSI_TEPI = 0.5;              // bagian dari setengah pita untuk batas lunak
 
-// Data jenis kapal. Dipakai untuk geometri pita dan profil tikungan (tidak berubah).
-const JENIS_AKTIF = { omega: 0.05 };   // rad/s, laju putar acuan untuk geometri dan profil tikungan
+// Laju putar desain maksimum kapal (rad/s). Batas ini dipakai bersama oleh kendali putar dan geometri belok.
+// Kendali tidak akan berputar lebih cepat dari ini, dan pita serta profil tikungan dihitung dengan angka yang sama.
+const JENIS_AKTIF = { omega: 0.05 };
 
 const ASET = {
     kerangka: 'kerangkakruiser-384x528px.png',
@@ -169,8 +170,8 @@ const bentuk = {};          // nama -> { rot[4], flip[4], fw, fh, minI, minJ }
 let AREA = AREA_DEF;
 let comps = [];             // { id, ox, oy, rot, flip, permanen }
 let fisika = null;          // { m (kg), I, cmx, cmy, nInti, th[], remMax, dorongMaju, totalFmax, n, nzUtama, nzSamping, tauSamping, aPutar, omegaFisika }
-// Batas laju putar tunak dari fisika kapal (torsi pendorong samping dibagi inersia dan hambatan putar).
-// Dipakai sebagai batas atas laju putar, bersama rem sudut.
+// Batas laju putar yang dipakai kendali dan geometri belok:
+// nilai terkecil antara laju putar tunak dari fisika kapal dan laju putar desain (JENIS_AKTIF.omega).
 let OMEGA_KENDALI = JENIS_AKTIF.omega;
 const kapal = {
     x: 0, y: 0, vx: 0, vy: 0, th: 0, w: 0,
@@ -536,9 +537,12 @@ function hitungFisika() {
         .reduce((s, t) => s + Math.abs(t.lx * t.dy - t.ly * t.dx) * t.fmax, 0);
     // Percepatan putar maksimum (rad/s²): torsi dibagi inersia. Dipakai untuk rem sudut.
     const aPutar = I > 0 ? tauSamping / I : 0;
-    // Laju putar tunak: torsi dibagi hambatan putar (tanpa gaya lain), dalam rad/s. Batas atas laju putar.
+    // Laju putar tunak: torsi dibagi hambatan putar (tanpa gaya lain), dalam rad/s.
     const omegaFisika = (I > 0 && tauSamping > 0) ? tauSamping / (I * HAMBAT_PUTAR) : 0;
-    OMEGA_KENDALI = omegaFisika > 0 && isFinite(omegaFisika) ? omegaFisika : JENIS_AKTIF.omega;
+    // Batas laju putar yang dipakai bersama oleh kendali dan geometri: yang terkecil dari fisika dan desain.
+    OMEGA_KENDALI = (omegaFisika > 0 && isFinite(omegaFisika))
+        ? Math.min(omegaFisika, JENIS_AKTIF.omega)
+        : JENIS_AKTIF.omega;
 
     // Rata-rata lebar nozzle per tipe, untuk HUD
     const rataNw = tipe => {
@@ -556,9 +560,10 @@ function hitungFisika() {
     };
 }
 
-// Kecepatan belok untuk sudut tikungan tertentu, dipakai saat melengkungkan sudut rute (geometri)
+// Kecepatan belok untuk sudut tikungan tertentu, dipakai saat melengkungkan sudut rute (geometri).
+// Memakai OMEGA_KENDALI, sama dengan laju putar yang dipakai kendali.
 function kecepatanBelok(besarSudut) {
-    const belokMaks = A_LATERAL / JENIS_AKTIF.omega;
+    const belokMaks = A_LATERAL / OMEGA_KENDALI;
     let f = FAKTOR_SUDUT[FAKTOR_SUDUT.length - 1].f;
     for (const t of FAKTOR_SUDUT) {
         if (besarSudut <= t.maks) { f = t.f; break; }
@@ -566,9 +571,9 @@ function kecepatanBelok(besarSudut) {
     return belokMaks * f;
 }
 
-// Jari-jari belok dari kecepatan belok
+// Jari-jari belok dari kecepatan belok, dengan laju putar yang sama dengan kendali
 function jariBelok(v) {
-    return v / JENIS_AKTIF.omega;
+    return v / OMEGA_KENDALI;
 }
 
 // ==========================================
@@ -606,7 +611,8 @@ function hitungProfil(list, v0, aRem) {
         belok[j] = Math.abs(sudutSelisih(a2, a1));
     }
 
-    // Batas tikungan: kelengkungan = total belok dalam jendela PROFIL_WINDOW dibagi panjangnya
+    // Batas tikungan: kelengkungan = total belok dalam jendela PROFIL_WINDOW dibagi panjangnya.
+    // Memakai OMEGA_KENDALI, sama dengan laju putar kendali.
     const batasTikung = new Array(n);
     for (let i = 0; i < n; i++) {
         const a = Math.max(0, s[i] - PROFIL_WINDOW), b = Math.min(L, s[i] + PROFIL_WINDOW);
@@ -615,7 +621,7 @@ function hitungProfil(list, v0, aRem) {
         const panjang = b - a;
         const k = panjang > 1 ? jumlah / panjang : 0;
         let v = vFisik;
-        if (k > 1e-6) v = Math.min(v, Math.sqrt(A_LATERAL / k), JENIS_AKTIF.omega / k);
+        if (k > 1e-6) v = Math.min(v, Math.sqrt(A_LATERAL / k), OMEGA_KENDALI / k);
         batasTikung[i] = v;
     }
 
@@ -839,8 +845,7 @@ function autopilot(m, I) {
     const Fy = m * kv * (vdy - k.vy) + HAMBAT * m * k.vy;
 
     // Rem sudut: laju putar yang diinginkan mengikuti sisa sudut, seperti kurva rem jalur.
-    // ω = √(2 · aPutar · |e|) · faktor pengaman. Dibatasi laju putar tunak dari fisika kapal.
-    // Dengan cara ini kapal mulai mengerem putarannya tepat waktu dan pendorong belok tidak menyala lama tanpa hasil.
+    // ω = √(2 · aPutar · |e|) · faktor pengaman. Dibatasi OMEGA_KENDALI (laju putar desain).
     const aP = fisika.aPutar;
     const wRem = Math.sqrt(2 * aP * Math.abs(e)) * FAKTOR_REM_PUTAR;
     const wDes = Math.sign(e) * Math.min(wRem, OMEGA_KENDALI);
@@ -959,7 +964,7 @@ function langkah(dt) {
     kapal.x += kapal.vx * dt;
     kapal.y += kapal.vy * dt;
 
-    // Rotasi, dengan laju putar dibatasi oleh fisika kapal
+    // Rotasi, dengan laju putar dibatasi oleh OMEGA_KENDALI
     const alpha = tau * ROT_FAKTOR / I - HAMBAT_PUTAR * kapal.w;
     kapal.w += alpha * dt;
     kapal.w = clamp(kapal.w, -OMEGA_KENDALI, OMEGA_KENDALI);
