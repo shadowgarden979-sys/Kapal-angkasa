@@ -15,7 +15,7 @@
     </style>
 </head>
 <body>
-    <div id="instruksi">Satu jari = putar | Dua jari = geser layar | Kanan bawah = tembak | Kiri bawah = sel | +/− = zoom</div>
+    <div id="instruksi">Geser ikon bidik = arahkan | Dua jari = geser layar | Kanan bawah = tembak | Kiri bawah = sel | +/− = zoom</div>
     <canvas id="gameCanvas"></canvas>
     <audio id="sfxTembak" src="tembakan.mp3" preload="auto"></audio>
 
@@ -48,12 +48,17 @@
         const LARAS_OFFSET_Y = -96;     // ujung atas laras, 96 px di atas pusat putar. Perlu dicek di HP
         const JEDA_PER_LARAS = 0.6;     // detik antar tembakan dari laras yang sama
         const JEDA_ANTAR_LARAS = 0.2;   // detik antar laras (kiri, tengah, kanan)
-        const RECOIL_LARAS = 8;         // laras mundur (px)
-        const RECOIL_RUMAH = 4;         // rumah ikut mundur (px)
+        const RECOIL_LARAS = 5;         // laras mundur saat menembak (px = m), semua laras ikut
+        const RECOIL_RUMAH = 2;         // rumah ikut mundur (px = m)
         const RECOIL_DURASI = 0.5;      // detik laras dan rumah kembali
         const KECEPATAN_PELURU = 800;   // px/s = m/s
         const PELURU_W = 4, PELURU_H = 12;   // ukuran peluru dalam px = m
         const KILATAN_SKALA = 0.25, KILATAN_DURASI = 0.06, KILATAN_MAJU = 0.5;
+
+        // Crosshair (ikon bidik)
+        const CROSSHAIR_JARAK = 288;    // jarak awal dari pusat putar = 3 × lebar alas (96 px)
+        const CROSSHAIR_UKURAN = 16;    // diameter ikon dalam px dunia = 1 sel
+        const CROSSHAIR_SENTUH = 40;    // radius area sentuh di layar (px layar)
 
         // Kamera dan level detail
         const ZOOM_MIN = 0.03, ZOOM_MAX = 2.5, ZOOM_LANGKAH = 1.25;
@@ -489,7 +494,8 @@
         // ==========================================
         // 6. KOMPONEN MERIAM
         // Alas dan rumah 96×96, digambar di (-48, -48) relatif pusat putar.
-        // Laras 96×144, digambar di (-48 + geser, LARAS_OFFSET_Y + recoil).
+        // Laras 96×144, digambar di (-48 + geser, LARAS_OFFSET_Y + recoil) sebagai layer di atas rumah.
+        // Recoil satu nilai untuk seluruh meriam: semua laras dan rumah mundur bersama.
         // ==========================================
         let siluetAlas = null, siluetTurret = null, siluetSiap = false;
 
@@ -510,11 +516,10 @@
             siluetTurret = document.createElement('canvas');
             siluetTurret.width = 96; siluetTurret.height = 144;
             const gt = siluetTurret.getContext('2d');
+            gt.drawImage(imgRumah, 0, 48);
             for (const g of [-JARAK_LARAS, 0, JARAK_LARAS]) {
                 gt.drawImage(imgLaras, g, 0);
             }
-            // Rumah berada 48 px di bawah pusat putar, yaitu di y = 48 pada kanvas ini
-            gt.drawImage(imgRumah, 0, 48);
             gt.globalCompositeOperation = 'source-in';
             gt.fillStyle = '#cbd5e1';
             gt.fillRect(0, 0, 96, 144);
@@ -530,8 +535,7 @@
                 giliran: 0,                 // laras berikutnya: 0 kiri, 1 tengah, 2 kanan
                 siapLaras: [0, 0, 0],       // sisa jeda tiap laras (detik)
                 cooldownAntar: 0,           // sisa jeda antar laras (detik)
-                recoilT: [1, 1, 1],         // progres recoil tiap laras, 1 berarti selesai
-                rumahT: 1,                  // progres recoil rumah, 1 berarti selesai
+                recoilT: 1,                 // progres recoil seluruh meriam, 1 berarti selesai
                 api: false
             };
         }
@@ -555,10 +559,9 @@
             m.sudut += diff * (1 - Math.pow(0.9, dt * 60));
 
             for (let i = 0; i < 3; i++) {
-                m.recoilT[i] = Math.min(1, m.recoilT[i] + dt / RECOIL_DURASI);
                 m.siapLaras[i] = Math.max(0, m.siapLaras[i] - dt);
             }
-            m.rumahT = Math.min(1, m.rumahT + dt / RECOIL_DURASI);
+            m.recoilT = Math.min(1, m.recoilT + dt / RECOIL_DURASI);
             m.cooldownAntar = Math.max(0, m.cooldownAntar - dt);
 
             // Tembak hanya jika jeda antar laras sudah habis dan laras berikutnya sudah siap
@@ -574,9 +577,8 @@
             const g = m.giliran;
             const geser = [-JARAK_LARAS, 0, JARAK_LARAS][g];
 
-            // Recoil laras dan rumah dimulai dari awal
-            m.recoilT[g] = 0;
-            m.rumahT = 0;
+            // Recoil seluruh meriam dimulai dari awal
+            m.recoilT = 0;
 
             // Jeda: laras ini tidak bisa menembak lagi sebelum 0,6 detik
             m.siapLaras[g] = JEDA_PER_LARAS;
@@ -709,6 +711,9 @@
         // ==========================================
         const meriamUtama = buatMeriam(0, 0);
 
+        // Crosshair: posisi di dunia. Awalnya di depan meriam, sejauh CROSSHAIR_JARAK.
+        const crosshair = { x: 0, y: -CROSSHAIR_JARAK };
+
         function spawnSel() {
             if (!warnaSiap) return;
             for (let k = 0; k < MAKS_TUMPUK; k++) {
@@ -772,10 +777,13 @@
 
         // ==========================================
         // 10. INPUT
+        // Ikon crosshair hanya bereaksi jika disentuh dan digeser.
+        // Sentuhan di tempat lain tidak mengubah crosshair.
+        // Dua jari di area kosong menggeser kamera.
         // ==========================================
-        const pointers = new Map();
-        let lastMid = null;
+        const pointers = new Map();     // id -> { x, y, lx, ly, role }
         let debugTampil = false;
+        let panelTampil = true;         // panel profil bisa dimatikan lewat tombol PROFIL
 
         function posisi(e) {
             const r = canvas.getBoundingClientRect();
@@ -788,6 +796,7 @@
         function tombolZoomOut() { return { x: canvas.width - 40, y: canvas.height / 2 + 40, r: TOMBOL_ZOOM_R }; }
         function tombolDebug() { return { x: canvas.width / 2, y: canvas.height - 24, w: 110, h: 28 }; }
         function tombolRaksasa() { return { x: canvas.width / 2 - 130, y: canvas.height - 24, w: 110, h: 28 }; }
+        function tombolProfil() { return { x: canvas.width / 2 + 130, y: canvas.height - 24, w: 110, h: 28 }; }
 
         function dalamTombol(p, t) {
             return (p.x - t.x) ** 2 + (p.y - t.y) ** 2 <= t.r * t.r;
@@ -798,25 +807,33 @@
                    p.y >= k.y - k.h / 2 && p.y <= k.y + k.h / 2;
         }
 
+        function dekatCrosshair(p) {
+            const X = toScreenX(crosshair.x), Y = toScreenY(crosshair.y);
+            return Math.hypot(p.x - X, p.y - Y) <= CROSSHAIR_SENTUH;
+        }
+
         function ubahZoom(arah) {
             kamera.skala = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN,
                 kamera.skala * (arah > 0 ? ZOOM_LANGKAH : 1 / ZOOM_LANGKAH)));
         }
 
-        function jumlahAim() {
+        function jumlahGeser() {
             let n = 0;
-            for (const v of pointers.values()) if (v.role === 'aim') n++;
+            for (const v of pointers.values()) if (v.role === 'geser') n++;
             return n;
         }
 
         canvas.addEventListener('pointerdown', e => {
             e.preventDefault();
             const p = posisi(e);
-            const info = { x: p.x, y: p.y, role: 'aim' };
+            const info = { x: p.x, y: p.y, lx: p.x, ly: p.y, role: 'geser' };
 
             if (dalamKotak(p, tombolDebug())) {
                 debugTampil = !debugTampil;
                 info.role = 'debug';
+            } else if (dalamKotak(p, tombolProfil())) {
+                panelTampil = !panelTampil;
+                info.role = 'profil';
             } else if (dalamKotak(p, tombolRaksasa())) {
                 antreKapalRaksasa();
                 info.role = 'raksasa';
@@ -831,12 +848,11 @@
             } else if (dalamTombol(p, tombolSpawn())) {
                 info.role = 'spawn';
                 spawnSel();
-            } else if (jumlahAim() === 0) {
-                meriamUtama.bidik = Math.atan2(p.y - canvas.height / 2, p.x - canvas.width / 2);
+            } else if (dekatCrosshair(p)) {
+                info.role = 'bidik';
             }
 
             pointers.set(e.pointerId, info);
-            lastMid = null;
         });
 
         canvas.addEventListener('pointermove', e => {
@@ -845,29 +861,23 @@
             e.preventDefault();
 
             const p = posisi(e);
-            info.x = p.x;
-            info.y = p.y;
-            if (info.role !== 'aim') return;
+            const dx = p.x - info.lx, dy = p.y - info.ly;
+            info.x = p.x; info.y = p.y;
+            info.lx = p.x; info.ly = p.y;
 
-            const aims = [...pointers.values()].filter(v => v.role === 'aim');
-
-            if (aims.length === 1) {
-                meriamUtama.bidik = Math.atan2(info.y - canvas.height / 2, info.x - canvas.width / 2);
-                lastMid = null;
-            } else {
-                const mx = aims.reduce((s, v) => s + v.x, 0) / aims.length;
-                const my = aims.reduce((s, v) => s + v.y, 0) / aims.length;
-                if (lastMid) {
-                    kamera.x -= (mx - lastMid.x) / kamera.skala;
-                    kamera.y -= (my - lastMid.y) / kamera.skala;
-                }
-                lastMid = { x: mx, y: my };
+            if (info.role === 'bidik') {
+                // Crosshair bergerak sesuai selisih geser jari, dalam satuan dunia
+                crosshair.x += dx / kamera.skala;
+                crosshair.y += dy / kamera.skala;
+            } else if (info.role === 'geser' && jumlahGeser() >= 2) {
+                // Dua jari: rata-rata geseran kedua jari menggeser kamera
+                kamera.x -= dx / (kamera.skala * 2);
+                kamera.y -= dy / (kamera.skala * 2);
             }
         });
 
         const lepasPointer = e => {
             pointers.delete(e.pointerId);
-            lastMid = null;
         };
         canvas.addEventListener('pointerup', lepasPointer);
         canvas.addEventListener('pointercancel', lepasPointer);
@@ -980,10 +990,13 @@
             }
         }
 
-        // Meriam: alas diam, rumah dan laras berputar. Laras dan rumah mundur saat menembak.
+        // Meriam: alas diam. Rumah dan laras berputar mengikuti moncong dan mundur bersama saat menembak.
+        // Laras digambar di atas rumah (layer 2).
         function gambarMeriam(m, level) {
             const cx = canvas.width / 2, cy = canvas.height / 2;
             const detail = (level === 'dekat' || level === 'sedang');
+            const mundur = jarakRecoil(m.recoilT, RECOIL_LARAS);
+            const mundurRumah = jarakRecoil(m.recoilT, RECOIL_RUMAH);
 
             ctx.save();
             ctx.translate(cx, cy);
@@ -995,21 +1008,39 @@
 
                 ctx.rotate(m.sudut + Math.PI / 2);
 
-                // Laras kiri, tengah, kanan: mundur ke arah rumah (y bertambah) lalu kembali
+                // Layer 1: rumah
+                ctx.drawImage(imgRumah, -48, -48 + mundurRumah);
+
+                // Layer 2: laras kiri, tengah, kanan. Semua mundur bersama saat menembak.
                 const geser = [-JARAK_LARAS, 0, JARAK_LARAS];
                 for (let i = 0; i < 3; i++) {
-                    const mundur = jarakRecoil(m.recoilT[i], RECOIL_LARAS);
                     ctx.drawImage(imgLaras, -48 + geser[i], LARAS_OFFSET_Y + mundur);
                 }
-
-                // Rumah ikut mundur sedikit
-                ctx.drawImage(imgRumah, -48, -48 + jarakRecoil(m.rumahT, RECOIL_RUMAH));
             } else {
                 ctx.drawImage(siluetAlas, -48, -48);
                 ctx.rotate(m.sudut + Math.PI / 2);
                 ctx.drawImage(siluetTurret, -48, LARAS_OFFSET_Y);
             }
 
+            ctx.restore();
+        }
+
+        // Ikon crosshair: lingkaran dengan empat garis bidik. Digambar di layar, ukuran mengikuti zoom.
+        function gambarCrosshair() {
+            const X = toScreenX(crosshair.x), Y = toScreenY(crosshair.y);
+            const r = Math.max(CROSSHAIR_UKURAN * kamera.skala / 2, 8);
+            ctx.save();
+            ctx.strokeStyle = '#f87171';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(X, Y, r, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(X - r * 1.6, Y); ctx.lineTo(X - r * 0.5, Y);
+            ctx.moveTo(X + r * 0.5, Y); ctx.lineTo(X + r * 1.6, Y);
+            ctx.moveTo(X, Y - r * 1.6); ctx.lineTo(X, Y - r * 0.5);
+            ctx.moveTo(X, Y + r * 0.5); ctx.lineTo(X, Y + r * 1.6);
+            ctx.stroke();
             ctx.restore();
         }
 
@@ -1100,6 +1131,7 @@
         function gambarTombolDebug() {
             gambarTombolKotak(tombolDebug(), debugTampil ? 'DEBUG: ON' : 'DEBUG', debugTampil);
             gambarTombolKotak(tombolRaksasa(), 'RAKSASA', dunia.antrePos < dunia.antrean.length);
+            gambarTombolKotak(tombolProfil(), panelTampil ? 'PROFIL: ON' : 'PROFIL: OFF', panelTampil);
         }
 
         function gambarPanelProfil() {
@@ -1232,9 +1264,11 @@
                 dunia.klusterKotor = false;
             }
 
-            // Meriam menempel di pusat kamera, jadi diam di layar saat digeser
+            // Meriam menempel di pusat kamera, jadi diam di layar saat digeser.
+            // Moncong menghadap ke crosshair.
             meriamUtama.x = kamera.x;
             meriamUtama.y = kamera.y;
+            meriamUtama.bidik = Math.atan2(crosshair.y - meriamUtama.y, crosshair.x - meriamUtama.x);
             meriamUtama.api = [...pointers.values()].some(v => v.role === 'fire');
             updateMeriam(meriamUtama, dt);
 
@@ -1284,12 +1318,13 @@
             gambarMeriam(meriamUtama, levelSekarang);
             gambarEfek();
             gambarPeluru();
+            gambarCrosshair();
 
             gambarTombol();
             gambarTombolDebug();
 
             const tPanel0 = performance.now();
-            gambarPanelProfil();
+            if (panelTampil) gambarPanelProfil();
             if (debugTampil) {
                 gambarPanelTembakan();
                 gambarPanelDiagnosa();
