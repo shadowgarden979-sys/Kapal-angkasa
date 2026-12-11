@@ -48,9 +48,9 @@
         const LARAS_OFFSET_Y = -96;     // ujung atas laras, 96 px di atas pusat putar. Perlu dicek di HP
         const JEDA_PER_LARAS = 0.6;     // detik antar tembakan dari laras yang sama
         const JEDA_ANTAR_LARAS = 0.2;   // detik antar laras (kiri, tengah, kanan)
-        const RECOIL_LARAS = 5;         // laras mundur saat menembak (px = m), semua laras ikut
-        const RECOIL_RUMAH = 2;         // rumah ikut mundur (px = m)
-        const RECOIL_DURASI = 0.5;      // detik laras dan rumah kembali
+        const RECOIL_RUMAH = 2;         // rumah mundur (px = m), dan semua laras ikut mundur sebesar ini
+        const RECOIL_LARAS = 5;         // laras yang menembak mundur tambahan di atas rumah (px = m)
+        const RECOIL_DURASI = 0.5;      // detik rumah dan laras kembali
         const KECEPATAN_PELURU = 800;   // px/s = m/s
         const PELURU_W = 4, PELURU_H = 12;   // ukuran peluru dalam px = m
         const KILATAN_SKALA = 0.25, KILATAN_DURASI = 0.06, KILATAN_MAJU = 0.5;
@@ -494,8 +494,9 @@
         // ==========================================
         // 6. KOMPONEN MERIAM
         // Alas dan rumah 96×96, digambar di (-48, -48) relatif pusat putar.
-        // Laras 96×144, digambar di (-48 + geser, LARAS_OFFSET_Y + recoil) sebagai layer di atas rumah.
-        // Recoil satu nilai untuk seluruh meriam: semua laras dan rumah mundur bersama.
+        // Laras 96×144 digambar di atas rumah (layer 2).
+        // Recoil: rumah mundur RECOIL_RUMAH. Semua laras ikut mundur sebesar itu.
+        // Laras yang menembak mundur tambahan RECOIL_LARAS.
         // ==========================================
         let siluetAlas = null, siluetTurret = null, siluetSiap = false;
 
@@ -535,7 +536,8 @@
                 giliran: 0,                 // laras berikutnya: 0 kiri, 1 tengah, 2 kanan
                 siapLaras: [0, 0, 0],       // sisa jeda tiap laras (detik)
                 cooldownAntar: 0,           // sisa jeda antar laras (detik)
-                recoilT: 1,                 // progres recoil seluruh meriam, 1 berarti selesai
+                recoilT: [1, 1, 1],         // progres recoil tambahan tiap laras, 1 berarti selesai
+                rumahT: 1,                  // progres recoil rumah, 1 berarti selesai
                 api: false
             };
         }
@@ -559,9 +561,10 @@
             m.sudut += diff * (1 - Math.pow(0.9, dt * 60));
 
             for (let i = 0; i < 3; i++) {
+                m.recoilT[i] = Math.min(1, m.recoilT[i] + dt / RECOIL_DURASI);
                 m.siapLaras[i] = Math.max(0, m.siapLaras[i] - dt);
             }
-            m.recoilT = Math.min(1, m.recoilT + dt / RECOIL_DURASI);
+            m.rumahT = Math.min(1, m.rumahT + dt / RECOIL_DURASI);
             m.cooldownAntar = Math.max(0, m.cooldownAntar - dt);
 
             // Tembak hanya jika jeda antar laras sudah habis dan laras berikutnya sudah siap
@@ -577,8 +580,9 @@
             const g = m.giliran;
             const geser = [-JARAK_LARAS, 0, JARAK_LARAS][g];
 
-            // Recoil seluruh meriam dimulai dari awal
-            m.recoilT = 0;
+            // Rumah dan laras yang menembak mulai recoil dari awal
+            m.rumahT = 0;
+            m.recoilT[g] = 0;
 
             // Jeda: laras ini tidak bisa menembak lagi sebelum 0,6 detik
             m.siapLaras[g] = JEDA_PER_LARAS;
@@ -990,13 +994,13 @@
             }
         }
 
-        // Meriam: alas diam. Rumah dan laras berputar mengikuti moncong dan mundur bersama saat menembak.
-        // Laras digambar di atas rumah (layer 2).
+        // Meriam: alas diam. Rumah dan laras berputar mengikuti moncong.
+        // Laras digambar di atas rumah (layer 2). Semua laras ikut mundur bersama rumah,
+        // dan laras yang menembak mundur tambahan.
         function gambarMeriam(m, level) {
             const cx = canvas.width / 2, cy = canvas.height / 2;
             const detail = (level === 'dekat' || level === 'sedang');
-            const mundur = jarakRecoil(m.recoilT, RECOIL_LARAS);
-            const mundurRumah = jarakRecoil(m.recoilT, RECOIL_RUMAH);
+            const mundurRumah = jarakRecoil(m.rumahT, RECOIL_RUMAH);
 
             ctx.save();
             ctx.translate(cx, cy);
@@ -1011,10 +1015,12 @@
                 // Layer 1: rumah
                 ctx.drawImage(imgRumah, -48, -48 + mundurRumah);
 
-                // Layer 2: laras kiri, tengah, kanan. Semua mundur bersama saat menembak.
+                // Layer 2: laras kiri, tengah, kanan.
+                // Semua laras ikut mundur sebesar rumah. Laras yang menembak mundur tambahan.
                 const geser = [-JARAK_LARAS, 0, JARAK_LARAS];
                 for (let i = 0; i < 3; i++) {
-                    ctx.drawImage(imgLaras, -48 + geser[i], LARAS_OFFSET_Y + mundur);
+                    const mundurLaras = mundurRumah + jarakRecoil(m.recoilT[i], RECOIL_LARAS);
+                    ctx.drawImage(imgLaras, -48 + geser[i], LARAS_OFFSET_Y + mundurLaras);
                 }
             } else {
                 ctx.drawImage(siluetAlas, -48, -48);
