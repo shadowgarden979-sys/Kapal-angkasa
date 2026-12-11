@@ -105,6 +105,10 @@ const UJUNG_SENTUH = 90;               // px layar, sentuh di ujung rute = sambu
 const GESER_MIN = 6;                   // px layar, lebih dari ini dianggap geser
 const HOLD_MS = 250;                   // ms ditahan di kapal sebelum mode rute aktif
 
+// Penanda tepi layar: panah ke arah kapal saat kapal di luar layar
+const PENANDA_MARGIN = 36;             // px layar, jarak panah dari tepi layar
+const PENANDA_UKURAN = 12;             // px layar, panjang panah
+
 // Pita, bayangan, dan garis tepi
 const LEBAR_PITA = AREA_DEF * C;       // 70 sel x 16 px = 1120 px, sesuai kanvas kruiser
 const PITA_ALPHA = 0.22;
@@ -1388,6 +1392,58 @@ function gambarKapal() {
     gambarKapalPada(kapal.x, kapal.y, kapal.th, 1, sorot, true);
 }
 
+// Format jarak untuk penanda: meter di bawah 1000 m, km dengan satu desimal bila perlu di atasnya.
+function formatJarak(d) {
+    if (d < 1000) return Math.round(d) + ' m';
+    const km = Math.round(d / 100) / 10;
+    const teks = Number.isInteger(km) ? String(km) : km.toFixed(1).replace('.', ',');
+    return teks + ' km';
+}
+
+// Penanda tepi layar: panah di tepi layar yang menunjuk ke arah kapal, hanya saat kapal di luar layar.
+// Jarak dihitung dari pusat pandang kamera ke kapal. Satuan dunia: 1 px = 1 m.
+function gambarPenandaTepi() {
+    if (!fisika) return;
+    const X = sx(kapal.x), Y = sy(kapal.y);
+    if (X >= 0 && X <= W && Y >= 0 && Y <= H) return;   // kapal terlihat: tidak perlu penanda
+
+    const cx = W / 2, cy = H / 2;
+    const dx = X - cx, dy = Y - cy;
+    const L = Math.hypot(dx, dy);
+    if (L < 1) return;
+    const ux = dx / L, uy = dy / L;
+
+    // Titik di tepi layar (dengan margin) yang dilewati garis dari pusat ke kapal
+    const tx = Math.abs(ux) > 1e-6 ? (cx - PENANDA_MARGIN) / Math.abs(ux) : Infinity;
+    const ty = Math.abs(uy) > 1e-6 ? (cy - PENANDA_MARGIN) / Math.abs(uy) : Infinity;
+    const t = Math.min(tx, ty);
+    const px = cx + ux * t, py = cy + uy * t;
+
+    const jarak = dist(kapal, { x: kamera.x, y: kamera.y });
+    const teks = formatJarak(jarak);
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(Math.atan2(uy, ux));
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath();
+    ctx.moveTo(PENANDA_UKURAN, 0);
+    ctx.lineTo(-PENANDA_UKURAN * 0.6, -PENANDA_UKURAN * 0.7);
+    ctx.lineTo(-PENANDA_UKURAN * 0.6, PENANDA_UKURAN * 0.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Teks diletakkan ke arah dalam layar dari panah
+    ctx.save();
+    ctx.font = '13px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText(teks, px - ux * (PENANDA_UKURAN + 16), py - uy * (PENANDA_UKURAN + 16));
+    ctx.restore();
+}
+
 function gambarHUD() {
     const baris = [];
     if (!fisika) {
@@ -1458,6 +1514,7 @@ function gambar() {
     gambarJalur();
     gambarBayangan();
     gambarKapal();
+    gambarPenandaTepi();
     gambarHUD();
 }
 
