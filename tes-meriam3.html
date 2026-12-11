@@ -52,7 +52,7 @@
         const RECOIL_RUMAH = 4;         // rumah ikut mundur (px)
         const RECOIL_DURASI = 0.5;      // detik laras dan rumah kembali
         const KECEPATAN_PELURU = 800;   // px/s = m/s
-        const PELURU_W = 6, PELURU_H = 18;
+        const PELURU_W = 4, PELURU_H = 12;   // ukuran peluru dalam px = m
         const KILATAN_SKALA = 0.25, KILATAN_DURASI = 0.06, KILATAN_MAJU = 0.5;
 
         // Kamera dan level detail
@@ -75,10 +75,10 @@
         window.addEventListener('resize', resize);
         resize();
 
-        const imgAlas = new Image(); imgAlas.src = "alas.png";           // 96×96
-        const imgRumah = new Image(); imgRumah.src = "rumah-laras.png";  // 96×96
-        const imgLaras = new Image(); imgLaras.src = "laras.png";        // 96×144, hanya laras tengah
-        const imgPeluru = new Image(); imgPeluru.src = "peluru.png";     // 6×18
+        const imgAlas = new Image(); imgAlas.src = "alas-96x96px.png";              // 96×96
+        const imgRumah = new Image(); imgRumah.src = "rumahlaras-96x96px.png";      // 96×96
+        const imgLaras = new Image(); imgLaras.src = "laras-96x144px.png";          // 96×144, hanya laras tengah
+        const imgPeluru = new Image(); imgPeluru.src = "peluru-4x12px.png";         // 4×12
         const imgSel = new Image(); imgSel.src = "sel1.png";
         const imgKilatan1 = new Image(); imgKilatan1.src = "kilatan1.png";
         const imgKilatan2 = new Image(); imgKilatan2.src = "kilatan2.png";
