@@ -196,6 +196,11 @@ let ptr = null;
 let draftPts = [];
 let pesan = '', pesanSampai = 0;
 
+// Semua jari yang sedang menyentuh layar: id -> posisi layar
+const sentuhan = new Map();
+// Status cubit zoom dua jari. null kalau tidak sedang cubit.
+let pinch = null;
+
 // Suara: Web Audio API. Dua klip saling menimpa dengan gain terjadwal, tanpa elemen <audio>.
 let actx = null;            // AudioContext, dibuat saat sentuhan pertama
 let gVol = null;            // gain utama suara, diatur dari daya pendorong dan jarak
@@ -1489,7 +1494,7 @@ function gambarHUD() {
         baris.push('Heading: ' + ((kapal.th * 180 / Math.PI + 360) % 360).toFixed(0) + '°');
     }
     baris.push('Kamera: ' + (kameraBebas ? 'bebas (geser)' : 'ikut kapal'));
-    baris.push('Sentuh: ' + (ptr ? ptr.aksi : '-'));
+    baris.push('Sentuh: ' + (pinch ? 'cubit' : (ptr ? ptr.aksi : '-')));
     baris.push('Titik rute: ' + kapal.rute.length);
     if (pesan && performance.now() < pesanSampai) baris.push(pesan);
 
@@ -1720,14 +1725,42 @@ function muatDesain(d) {
 // ==========================================
 // 13. INPUT
 // ==========================================
-// Satu jari saja. Jari kedua diabaikan (cubit-zoom ditunda).
+// Satu jari: geser kamera, tap kapal untuk sorot, tahan lalu seret untuk rute.
+// Dua jari: cubit untuk zoom. Rute yang sedang digambar dibatalkan saat jari kedua masuk.
+
+// Mulai cubit dari dua jari yang sedang menyentuh layar
+function mulaiCubit() {
+    if (ptr) {
+        clearTimeout(ptr.timer);
+        draftPts = [];
+        ptr = null;
+    }
+    const [a, b] = [...sentuhan.values()];
+    const tengah = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    pinch = {
+        jarak0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)),
+        zoom0: kamera.s,
+        tengah0: tengah,
+        // Titik dunia di bawah tengah dua jari saat cubit dimulai. Titik ini tetap di tempatnya.
+        dunia: { x: dariSX(tengah.x), y: dariSY(tengah.y) }
+    };
+    kameraBebas = true;
+    kapalDisorot = false;
+}
+
 canvas.addEventListener('pointerdown', aman('pointerdown', e => {
     e.preventDefault();
     sudahSentuh = true;
     siapAudio();   // harus di dalam gestur pengguna
-    if (ptr) return;
     const p = posisi(e);
+    sentuhan.set(e.pointerId, p);
     canvas.setPointerCapture(e.pointerId);
+
+    // Jari kedua masuk: mulai cubit. Jari ketiga dan seterusnya diabaikan.
+    if (sentuhan.size === 2) { mulaiCubit(); return; }
+    if (sentuhan.size > 2 || pinch) return;
+    if (ptr) return;
+
     const pt = { id: e.pointerId, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, aksi: 'pan', timer: null };
     ptr = pt;
 
@@ -1750,8 +1783,21 @@ canvas.addEventListener('pointerdown', aman('pointerdown', e => {
 }));
 
 canvas.addEventListener('pointermove', aman('pointermove', e => {
-    if (!ptr || ptr.id !== e.pointerId) return;
+    if (sentuhan.has(e.pointerId)) sentuhan.set(e.pointerId, posisi(e));
     e.preventDefault();
+
+    // Cubit: jarak dua jari menentukan zoom. Titik dunia di tengah awal tetap di tempatnya.
+    if (pinch) {
+        if (sentuhan.size < 2) return;
+        const [a, b] = [...sentuhan.values()];
+        const jarak = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+        kamera.s = clamp(pinch.zoom0 * jarak / pinch.jarak0, ZOOM_MIN, ZOOM_MAKS);
+        kamera.x = pinch.dunia.x - (pinch.tengah0.x - W / 2) / kamera.s;
+        kamera.y = pinch.dunia.y - (pinch.tengah0.y - H / 2) / kamera.s;
+        return;
+    }
+
+    if (!ptr || ptr.id !== e.pointerId) return;
     const p = posisi(e);
     const dx = p.x - ptr.lx, dy = p.y - ptr.ly;
 
@@ -1778,6 +1824,12 @@ canvas.addEventListener('pointermove', aman('pointermove', e => {
 }));
 
 canvas.addEventListener('pointerup', aman('pointerup', e => {
+    sentuhan.delete(e.pointerId);
+    // Saat cubit, jari yang tersisa tidak melakukan apa-apa sampai diangkat
+    if (pinch) {
+        if (sentuhan.size < 2) pinch = null;
+        return;
+    }
     if (!ptr || ptr.id !== e.pointerId) return;
     clearTimeout(ptr.timer);
     if (ptr.aksi === 'tunggu') {
@@ -1797,6 +1849,11 @@ canvas.addEventListener('pointerup', aman('pointerup', e => {
 }));
 
 canvas.addEventListener('pointercancel', aman('pointercancel', e => {
+    sentuhan.delete(e.pointerId);
+    if (pinch) {
+        if (sentuhan.size < 2) pinch = null;
+        return;
+    }
     if (ptr && ptr.id === e.pointerId) {
         clearTimeout(ptr.timer);
         ptr = null;
