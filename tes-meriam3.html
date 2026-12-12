@@ -46,6 +46,14 @@
         const TINGKAT_BERIKUT = [0, 0, 1, 2, 3, 4, 5];
         const TINGKAT_DURASI = [0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
 
+        // Kawah di dalam lubang penetrasi
+        const KAWAH_JARAK = 8;          // kawah dibuat setiap 8 piksel tembus
+        const KAWAH_RADIUS_AWAL = 2;    // radius awal (px), dipakai saat kedalaman masih dangkal
+        const KAWAH_RADIUS_MAKS = 3;    // radius maksimum (px), dicapai di kedalaman lebih dalam
+        const KAWAH_SKALA_SEJAJAR = 1.6;  // sumbu panjang kawah relatif terhadap radius, searah peluru
+        const KAWAH_SKALA_TEGAK = 0.9;    // sumbu pendek kawah relatif terhadap radius, tegak lurus peluru
+        const KAWAH_TEPI_TINGKAT = 3;   // tingkat panas untuk piksel tepi kawah (oranye)
+
         // Komponen meriam (dalam piksel = meter)
         // Pusat putar = pusat alas = (48, 48) di sprite 96 × 96. Semua sprite digambar relatif ke pusat ini.
         const JARAK_LARAS = 16;         // pusat ke pusat antar laras (lebar laras 8 + celah kosong 8)
@@ -342,6 +350,38 @@
             }
         }
 
+        // Kawah di dalam lubang penetrasi.
+        // Bentuk elips memanjang searah peluru. Piksel di dalam elips dihapus (rongga permanen).
+        // Piksel tepi di luar elips diberi panas tingkat KAWAH_TEPI_TINGKAT.
+        // Kawah dipotong di batas sel 16×16. Bagian yang keluar sel tidak digambar.
+        function buatKawah(c, lx, ly, b) {
+            const r = Math.min(KAWAH_RADIUS_MAKS, KAWAH_RADIUS_AWAL + Math.floor(b.tembus / 16));
+            const ra = r * KAWAH_SKALA_SEJAJAR;
+            const rt = r * KAWAH_SKALA_TEGAK;
+            const cs = Math.cos(b.angle), sn = Math.sin(b.angle);
+            const batas = Math.ceil(Math.max(ra, rt) * 1.3);
+
+            for (let dy = -batas; dy <= batas; dy++) {
+                for (let dx = -batas; dx <= batas; dx++) {
+                    const x = lx + dx, y = ly + dy;
+                    if (x < 0 || y < 0 || x >= PIX || y >= PIX) continue;
+                    const idx = y * PIX + x;
+                    if (c.pix[idx] === 0) continue;
+
+                    const sejajar = dx * cs + dy * sn;
+                    const tegak = -dx * sn + dy * cs;
+                    const d = Math.hypot(sejajar / ra, tegak / rt);
+
+                    if (d <= 1) {
+                        hapusPiksel(c, idx);
+                    } else if (d <= 1.3) {
+                        setHeat(c, idx, KAWAH_TEPI_TINGKAT);
+                    }
+                }
+            }
+            b.kawah++;
+        }
+
         function buatJamur(c, lx, ly, tingkat, sudut) {
             const cs = Math.cos(sudut), sn = Math.sin(sudut);
             for (let dy = -4; dy <= 4; dy++) {
@@ -624,6 +664,7 @@
                 tingkat: 0,
                 tembus: 0,
                 panas: 0,
+                kawah: 0,
                 jarak: 0,
                 mati: false
             });
@@ -669,6 +710,11 @@
                 }
             }
 
+            // Kawah setiap KAWAH_JARAK piksel tembus
+            if (b.tembus % KAWAH_JARAK === 0) {
+                buatKawah(c, lx, ly, b);
+            }
+
             if (b.ketahanan <= 0 || b.kecepatan < KECEPATAN_MIN) {
                 b.mati = true;
                 buatJamur(c, lx, ly, b.tingkat, b.angle);
@@ -698,6 +744,7 @@
                 sisa: b.kecepatan,
                 tembus: b.tembus,
                 panas: b.panas,
+                kawah: b.kawah,
                 tingkat: b.tingkat,
                 ketahanan: Math.max(0, b.ketahanan)
             };
@@ -1227,6 +1274,7 @@
                 'Tembakan terakhir',
                 `Kecepatan awal   : ${lastShot.awal} px/s`,
                 `Piksel tembus    : ${lastShot.tembus}`,
+                `Kawah dibuat     : ${lastShot.kawah}`,
                 `Tingkat tertinggi: ${lastShot.tingkat}/${MAX_TINGKAT_PELURU}`,
                 `Piksel panas     : ${lastShot.panas}`,
                 `Ketahanan sisa   : ${lastShot.ketahanan}`,
