@@ -35,7 +35,11 @@
         const KAPAL_W = 150, KAPAL_H = 110, KAPAL_JARAK_X = 1500;
 
         // Fisika peluru dan tekanan
-        const KETAHANAN_YAMATO = 40, PENGURANGAN_TINGKAT = 0.8, MAX_TINGKAT_PELURU = 5;
+        // Peluru 4×12 piksel dibagi 12 baris. Setiap baris punya 3 tembusan.
+        // Baris paling depan habis lebih dulu, dan baris yang habis hilang utuh.
+        const PELURU_LEBAR = 4, PELURU_BARIS = 12, TEMBUSAN_PER_BARIS = 3;
+        const KETAHANAN_YAMATO = PELURU_BARIS * TEMBUSAN_PER_BARIS;   // 36
+        const PENGURANGAN_TINGKAT = 0.8, MAX_TINGKAT_PELURU = 5;
         const KECEPATAN_MIN = 10, GEPENG_MULAI = 100, PANAS_CHANCE = 0.3;
         const JARAK_EFEKTIF_PX = 52000;
 
@@ -45,6 +49,12 @@
         const TINGKAT_WARNA = [null, '#991b1b', '#ea580c', '#fb923c', '#fbbf24', '#facc15', '#ffffff'];
         const TINGKAT_BERIKUT = [0, 0, 1, 2, 3, 4, 5];
         const TINGKAT_DURASI = [0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+
+        // Panas samping: lebar bertambah setiap PANAS_SAMPING_KEDALAMAN piksel tembus
+        const PANAS_SAMPING_KEDALAMAN = 12;   // langkah kedalaman (px), sama dengan panjang peluru
+        const PANAS_SAMPING_LEBAR = 4;        // lebar tambahan per sisi di tiap langkah (px), sama dengan lebar peluru
+        const PANAS_SAMPING_MAKS_LANGKAH = 3; // langkah maksimum
+        const PANAS_LAPIS_LUAR_CHANCE = 0.5;  // peluang piksel di lapisan luar ikut panas, agar batas tidak kotak
 
         // Kawah di dalam lubang penetrasi.
         // Kawah dibuat setiap KAWAH_JARAK piksel tembus. Radius tumbuh mengikuti progres ketahanan,
@@ -66,7 +76,6 @@
         const RECOIL_LARAS = 5;         // laras yang menembak mundur tambahan di atas rumah (px = m)
         const RECOIL_DURASI = 0.5;      // detik rumah dan laras kembali
         const KECEPATAN_PELURU = 800;   // px/s = m/s
-        const PELURU_W = 4, PELURU_H = 12;   // ukuran peluru dalam px = m
         const KILATAN_SKALA = 0.25, KILATAN_DURASI = 0.06, KILATAN_MAJU = 0.5;
 
         // Crosshair (ikon bidik)
@@ -348,6 +357,41 @@
                             dunia.aktif.add(c);
                         }
                     }
+                }
+            }
+        }
+
+        // Panas samping di sisi kiri dan kanan jalur peluru.
+        // Lebar tiap sisi bertambah PANAS_SAMPING_LEBAR setiap PANAS_SAMPING_KEDALAMAN piksel tembus.
+        // Lapisan dalam (sampai 50% lebar) oranye, lapisan tengah (50% sampai 80%) oranye kemerahan,
+        // lapisan luar (80% sampai 100%) merah redup dengan peluang acak agar batasnya tidak kotak.
+        function buatPanasSamping(c, lx, ly, b) {
+            const langkah = Math.min(PANAS_SAMPING_MAKS_LANGKAH, Math.floor(b.tembus / PANAS_SAMPING_KEDALAMAN));
+            if (langkah === 0) return;
+            const lebar = langkah * PANAS_SAMPING_LEBAR;
+            const cs = Math.cos(b.angle), sn = Math.sin(b.angle);
+
+            for (let dy = -lebar; dy <= lebar; dy++) {
+                for (let dx = -lebar; dx <= lebar; dx++) {
+                    const x = lx + dx, y = ly + dy;
+                    if (x < 0 || y < 0 || x >= PIX || y >= PIX) continue;
+                    const idx = y * PIX + x;
+                    if (c.pix[idx] === 0) continue;
+
+                    const sejajar = dx * cs + dy * sn;
+                    if (Math.abs(sejajar) > 0.5) continue;
+
+                    const tegak = Math.abs(-dx * sn + dy * cs);
+                    if (tegak > lebar) continue;
+
+                    let tingkat;
+                    if (tegak <= 0.5 * lebar) tingkat = 3;
+                    else if (tegak <= 0.8 * lebar) tingkat = 2;
+                    else {
+                        if (Math.random() >= PANAS_LAPIS_LUAR_CHANCE) continue;
+                        tingkat = 1;
+                    }
+                    setHeat(c, idx, tingkat);
                 }
             }
         }
@@ -655,16 +699,21 @@
 
         // ==========================================
         // 7. PELURU
+        // Peluru 4×12 dibagi 12 baris. Setiap baris punya 3 tembusan.
+        // Tembusan mengurangi baris paling depan yang masih ada.
+        // Baris yang habis hilang utuh, dan peluru memendek.
         // ==========================================
         const peluru = [];
         const efek = [];
 
         function tambahPeluru(x, y, sudut) {
             peluru.push({
-                x, y,
+                x, y,                               // x, y = ujung depan peluru
                 angle: sudut,
                 kecepatan: KECEPATAN_PELURU,
                 awal: KECEPATAN_PELURU,
+                baris: new Array(PELURU_BARIS).fill(TEMBUSAN_PER_BARIS),
+                sisaBaris: PELURU_BARIS,
                 ketahanan: KETAHANAN_YAMATO,
                 tingkat: 0,
                 tembus: 0,
@@ -680,6 +729,8 @@
         }
 
         function kenaPeluru(b) {
+            if (b.sisaBaris <= 0) return;
+
             const c = cariSel(b.x, b.y);
             if (!c) return;
 
@@ -690,7 +741,13 @@
 
             hapusPiksel(c, idx);
             b.tembus++;
-            b.ketahanan--;
+
+            // Kurangi tembusan dari baris paling depan yang masih punya sisa
+            let r = 0;
+            while (b.baris[r] === 0) r++;
+            b.baris[r]--;
+            if (b.baris[r] === 0) b.sisaBaris--;
+            b.ketahanan = KETAHANAN_YAMATO - b.tembus;
 
             if (b.tingkat < MAX_TINGKAT_PELURU) {
                 b.tingkat++;
@@ -699,6 +756,7 @@
             c.kena = 0.15;
             dunia.aktif.add(c);
 
+            // Ledakan sekunder ke piksel tetangga
             for (let dy = -1; dy <= 1; dy++) {
                 for (let dx = -1; dx <= 1; dx++) {
                     if (dx === 0 && dy === 0) continue;
@@ -715,12 +773,15 @@
                 }
             }
 
-            // Kawah setiap KAWAH_JARAK piksel tembus. Kawah terakhir dibuat saat ketahanan habis.
+            // Panas samping di kiri dan kanan jalur
+            buatPanasSamping(c, lx, ly, b);
+
+            // Kawah setiap KAWAH_JARAK piksel tembus
             if (b.tembus % KAWAH_JARAK === 0) {
                 buatKawah(c, lx, ly, b);
             }
 
-            if (b.ketahanan <= 0 || b.kecepatan < KECEPATAN_MIN) {
+            if (b.sisaBaris === 0 || b.kecepatan < KECEPATAN_MIN) {
                 b.mati = true;
                 buatJamur(c, lx, ly, b.tingkat, b.angle);
             }
@@ -750,6 +811,7 @@
                 tembus: b.tembus,
                 panas: b.panas,
                 kawah: b.kawah,
+                baris: b.sisaBaris,
                 tingkat: b.tingkat,
                 ketahanan: Math.max(0, b.ketahanan)
             };
@@ -1122,25 +1184,38 @@
             }
         }
 
+        // Peluru digambar hanya sebanyak baris yang tersisa.
+        // Baris depan (bagian atas sprite) hilang lebih dulu, jadi sprite dipotong dari atas.
         function gambarPeluru() {
             if (!imgPeluru.complete || imgPeluru.naturalWidth === 0) return;
             for (const b of peluru) {
-                const bx = toScreenX(b.x), by = toScreenY(b.y);
+                const sisa = b.sisaBaris;
+                if (sisa <= 0) continue;
+
+                // Pusat gambar berada di tengah bagian peluru yang tersisa, di belakang ujung depan
+                const cs = Math.cos(b.angle), sn = Math.sin(b.angle);
+                const pusatX = b.x - cs * (sisa / 2);
+                const pusatY = b.y - sn * (sisa / 2);
+                const bx = toScreenX(pusatX), by = toScreenY(pusatY);
                 if (bx < -50 || by < -50 || bx > canvas.width + 50 || by > canvas.height + 50) continue;
 
                 const gep = Math.max(0, Math.min(1,
                     (GEPENG_MULAI - b.kecepatan) / (GEPENG_MULAI - KECEPATAN_MIN)));
-                const w = Math.max(PELURU_W * kamera.skala, 3) * (1 + 3 * gep);
-                const h = Math.max(PELURU_H * kamera.skala, 7) * (1 - 0.5 * gep);
+                const w = Math.max(PELURU_LEBAR * kamera.skala, 3) * (1 + 3 * gep);
+                const h = Math.max(sisa * kamera.skala, 3) * (1 - 0.5 * gep);
                 const ekor = Math.max(30 * kamera.skala, 8);
 
                 ctx.save();
                 ctx.translate(bx, by);
                 ctx.rotate(b.angle + Math.PI / 2);
-                ctx.drawImage(imgPeluru, -w / 2, -h / 2, w, h);
+                // Potong sprite dari atas: baris depan yang sudah habis tidak ikut digambar
+                const potong = PELURU_BARIS - sisa;
+                ctx.drawImage(imgPeluru,
+                    0, potong, PELURU_LEBAR, sisa,
+                    -w / 2, -h / 2, w, h);
                 ctx.beginPath();
-                ctx.moveTo(0, 0);
-                ctx.lineTo(0, ekor);
+                ctx.moveTo(0, h / 2);
+                ctx.lineTo(0, h / 2 + ekor);
                 ctx.strokeStyle = 'rgba(253, 224, 71, 0.6)';
                 ctx.lineWidth = Math.max(3 * kamera.skala, 2);
                 ctx.stroke();
@@ -1279,6 +1354,7 @@
                 'Tembakan terakhir',
                 `Kecepatan awal   : ${lastShot.awal} px/s`,
                 `Piksel tembus    : ${lastShot.tembus}`,
+                `Baris tersisa    : ${lastShot.baris}/${PELURU_BARIS}`,
                 `Kawah dibuat     : ${lastShot.kawah}`,
                 `Tingkat tertinggi: ${lastShot.tingkat}/${MAX_TINGKAT_PELURU}`,
                 `Piksel panas     : ${lastShot.panas}`,
