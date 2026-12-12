@@ -39,12 +39,12 @@
         const KECEPATAN_MIN = 10, GEPENG_MULAI = 100, PANAS_CHANCE = 0.3;
         const JARAK_EFEKTIF_PX = 52000;
 
-        // Tingkat panas sel: 3 tingkat aktif (1 oranye, 2 kuning, 3 putih dan gosong), 0 berarti dingin
-        const MAX_PANAS = 3;
-        const TINGKAT_LANGSUNG = 1;     // tingkat panas untuk piksel yang terkena peluru dan ledakan sekunder
-        const TINGKAT_WARNA = [null, '#fb923c', '#facc15', '#ffffff'];
-        const TINGKAT_BERIKUT = [0, 0, 1, 2];
-        const TINGKAT_DURASI = [0, 1, 1, 1];
+        // Tingkat panas sel: 6 tingkat aktif (1 merah redup sampai 6 putih), 0 berarti dingin
+        const MAX_PANAS = 6;
+        const TINGKAT_LANGSUNG = 3;     // tingkat panas untuk piksel tetangga yang terkena ledakan sekunder (oranye)
+        const TINGKAT_WARNA = [null, '#991b1b', '#ea580c', '#fb923c', '#fbbf24', '#facc15', '#ffffff'];
+        const TINGKAT_BERIKUT = [0, 0, 1, 2, 3, 4, 5];
+        const TINGKAT_DURASI = [0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
 
         // Komponen meriam (dalam piksel = meter)
         // Pusat putar = pusat alas = (48, 48) di sprite 96 × 96. Semua sprite digambar relatif ke pusat ini.
