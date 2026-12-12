@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Tes tahap 1</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1020; color: #e5e7eb; font-family: system-ui, sans-serif; overflow: hidden; touch-action: none; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  #info { position: fixed; top: 8px; left: 8px; right: 8px; font-size: 13px; background: rgba(0,0,0,.55); padding: 6px 8px; border-radius: 6px; pointer-events: none; }
+  #tombol { position: fixed; bottom: 14px; left: 0; right: 0; display: flex; justify-content: center; gap: 10px; }
+  button { padding: 12px 16px; font-size: 16px; border: 0; border-radius: 8px; background: #334155; color: #fff; }
+</style>
+</head>
+<body>
+<canvas id="kanvas"></canvas>
+<div id="info">memuat...</div>
+<div id="tombol">
+  <button id="kiri">Putar -</button>
+  <button id="reset">Reset</button>
+  <button id="kanan">Putar +</button>
+</div>
+
+<script src="logika-kapal.js?v=1"></script>
+<script>
+  const kanvas = document.getElementById('kanvas');
+  const ctx = kanvas.getContext('2d');
+  const info = document.getElementById('info');
+  const SKALA = 0.6;          // zoom tampilan, bukan satuan dunia
+  const SAPU = Math.PI / 12;  // 15 derajat per tombol
+  let W = 0, H = 0, dpr = 1;
+  let kapal = null;
+  let pesan = '';
+  let tekan = null;
+
+  function ukur() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    kanvas.width = Math.round(W * dpr);
+    kanvas.height = Math.round(H * dpr);
+  }
+  window.addEventListener('resize', ukur);
+  ukur();
+
+  function tapDunia(sx, sy) {
+    const wx = (sx - W / 2) / SKALA;
+    const wy = (sy - H / 2) / SKALA;
+    const l = duniaKeLokal(kapal, wx, wy);
+    const n = lubangiLokal(kapal, l.x, l.y, 24);
+    pesan = n > 0 ? 'Lubang: ' + n + ' px dihapus' : 'Tap tidak mengenai kapal';
+  }
+
+  kanvas.addEventListener('pointerdown', (e) => {
+    tekan = { id: e.pointerId, x: e.clientX, y: e.clientY, geser: false };
+    kanvas.setPointerCapture(e.pointerId);
+  });
+  kanvas.addEventListener('pointermove', (e) => {
+    if (!tekan || tekan.id !== e.pointerId) return;
+    const dx = e.clientX - tekan.x, dy = e.clientY - tekan.y;
+    if (!tekan.geser && Math.hypot(dx, dy) < 6) return;
+    tekan.geser = true;
+    kapal.x += dx / SKALA;
+    kapal.y += dy / SKALA;
+    tekan.x = e.clientX;
+    tekan.y = e.clientY;
+  });
+  function selesaiTekan(e) {
+    if (tekan && tekan.id === e.pointerId && !tekan.geser) tapDunia(e.clientX, e.clientY);
+    tekan = null;
+  }
+  kanvas.addEventListener('pointerup', selesaiTekan);
+  kanvas.addEventListener('pointercancel', () => { tekan = null; });
+
+  document.getElementById('kiri').onclick = () => { if (kapal) kapal.sudut -= SAPU; };
+  document.getElementById('kanan').onclick = () => { if (kapal) kapal.sudut += SAPU; };
+  document.getElementById('reset').onclick = () => { if (kapal) { kapal.x = 0; kapal.y = 0; kapal.sudut = 0; } };
+
+  function gambar() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#0b1020';
+    ctx.fillRect(0, 0, W, H);
+
+    if (kapal) {
+      // Titik dunia (0,0) berada di tengah layar.
+      ctx.setTransform(dpr * SKALA, 0, 0, dpr * SKALA, dpr * W / 2, dpr * H / 2);
+      gambarKapal(ctx, kapal);
+
+      // Tanda pusat kapal (titik tengah gambar, lokal 0,0). Harus tetap di tengah kapal setelah diputar.
+      ctx.strokeStyle = '#f87171';
+      ctx.lineWidth = 2 / SKALA;
+      ctx.beginPath();
+      ctx.moveTo(kapal.x - 14, kapal.y); ctx.lineTo(kapal.x + 14, kapal.y);
+      ctx.moveTo(kapal.x, kapal.y - 14); ctx.lineTo(kapal.x, kapal.y + 14);
+      ctx.stroke();
+
+      const deg = Math.round(((kapal.sudut * 180 / Math.PI) % 360 + 360) % 360);
+      info.textContent = 'Logika v' + VERSI_LOGIKA
+        + ' | pemilik ' + kapal.owner
+        + ' | pos ' + Math.round(kapal.x) + ', ' + Math.round(kapal.y)
+        + ' | sudut ' + deg + ' deg'
+        + (pesan ? ' | ' + pesan : '');
+    }
+    requestAnimationFrame(gambar);
+  }
+
+  const img = new Image();
+  img.onload = () => {
+    kapal = buatKapalDariGambar(img, 'A');
+    if (!kapal) info.textContent = 'Gambar kosong';
+    else gambar();
+  };
+  img.onerror = () => { info.textContent = 'Gagal memuat kerangkakruiser-384x528px.png (taruh di folder yang sama)'; };
+  img.src = 'kerangkakruiser-384x528px.png';
+</script>
+</body>
+</html>
