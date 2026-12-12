@@ -46,13 +46,15 @@
         const TINGKAT_BERIKUT = [0, 0, 1, 2, 3, 4, 5];
         const TINGKAT_DURASI = [0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
 
-        // Kawah di dalam lubang penetrasi
-        const KAWAH_JARAK = 8;          // kawah dibuat setiap 8 piksel tembus
-        const KAWAH_RADIUS_AWAL = 2;    // radius awal (px), dipakai saat kedalaman masih dangkal
-        const KAWAH_RADIUS_MAKS = 3;    // radius maksimum (px), dicapai di kedalaman lebih dalam
-        const KAWAH_SKALA_SEJAJAR = 1.6;  // sumbu panjang kawah relatif terhadap radius, searah peluru
-        const KAWAH_SKALA_TEGAK = 0.9;    // sumbu pendek kawah relatif terhadap radius, tegak lurus peluru
-        const KAWAH_TEPI_TINGKAT = 3;   // tingkat panas untuk piksel tepi kawah (oranye)
+        // Kawah di dalam lubang penetrasi.
+        // Kawah dibuat setiap KAWAH_JARAK piksel tembus. Radius tumbuh mengikuti progres ketahanan,
+        // dari KAWAH_RADIUS_AWAL di awal sampai KAWAH_RADIUS_PUNCAK saat ketahanan habis.
+        const KAWAH_JARAK = 4;              // kawah dibuat setiap 4 piksel tembus
+        const KAWAH_RADIUS_AWAL = 1;        // radius (px) saat peluru baru masuk
+        const KAWAH_RADIUS_PUNCAK = 5;      // radius (px) saat ketahanan habis
+        const KAWAH_SKALA_SEJAJAR = 1.6;    // sumbu panjang kawah relatif terhadap radius, searah peluru
+        const KAWAH_SKALA_TEGAK = 0.9;      // sumbu pendek kawah relatif terhadap radius, tegak lurus peluru
+        const KAWAH_TEPI_TINGKAT = 3;       // tingkat panas untuk piksel tepi kawah (oranye)
 
         // Komponen meriam (dalam piksel = meter)
         // Pusat putar = pusat alas = (48, 48) di sprite 96 × 96. Semua sprite digambar relatif ke pusat ini.
@@ -351,11 +353,14 @@
         }
 
         // Kawah di dalam lubang penetrasi.
+        // Radius tumbuh mengikuti progres ketahanan: pelan di awal, cepat di akhir,
+        // dan mencapai KAWAH_RADIUS_PUNCAK saat piksel tembus mencapai KETAHANAN_YAMATO.
         // Bentuk elips memanjang searah peluru. Piksel di dalam elips dihapus (rongga permanen).
         // Piksel tepi di luar elips diberi panas tingkat KAWAH_TEPI_TINGKAT.
         // Kawah dipotong di batas sel 16×16. Bagian yang keluar sel tidak digambar.
         function buatKawah(c, lx, ly, b) {
-            const r = Math.min(KAWAH_RADIUS_MAKS, KAWAH_RADIUS_AWAL + Math.floor(b.tembus / 16));
+            const progres = Math.min(1, b.tembus / KETAHANAN_YAMATO);
+            const r = KAWAH_RADIUS_AWAL + (KAWAH_RADIUS_PUNCAK - KAWAH_RADIUS_AWAL) * progres * progres;
             const ra = r * KAWAH_SKALA_SEJAJAR;
             const rt = r * KAWAH_SKALA_TEGAK;
             const cs = Math.cos(b.angle), sn = Math.sin(b.angle);
@@ -710,7 +715,7 @@
                 }
             }
 
-            // Kawah setiap KAWAH_JARAK piksel tembus
+            // Kawah setiap KAWAH_JARAK piksel tembus. Kawah terakhir dibuat saat ketahanan habis.
             if (b.tembus % KAWAH_JARAK === 0) {
                 buatKawah(c, lx, ly, b);
             }
