@@ -35,12 +35,16 @@
         const KAPAL_W = 150, KAPAL_H = 110, KAPAL_JARAK_X = 1500;
 
         // Fisika peluru dan tekanan
-        const KETAHANAN_YAMATO = 40, PENGURANGAN_TINGKAT = 0.8, MAX_TINGKAT = 5;
+        const KETAHANAN_YAMATO = 40, PENGURANGAN_TINGKAT = 0.8, MAX_TINGKAT_PELURU = 5;
         const KECEPATAN_MIN = 10, GEPENG_MULAI = 100, PANAS_CHANCE = 0.3;
         const JARAK_EFEKTIF_PX = 52000;
-        const TINGKAT_WARNA = [null, '#7f1d1d', '#dc2626', '#fb923c', '#facc15', '#ffffff'];
-        const TINGKAT_BERIKUT = [0, 0, 1, 2, 2, 4];
-        const TINGKAT_DURASI = [0, 3, 2, 1, 1, 1];
+
+        // Tingkat panas sel: 3 tingkat aktif (1 oranye, 2 kuning, 3 putih dan gosong), 0 berarti dingin
+        const MAX_PANAS = 3;
+        const TINGKAT_LANGSUNG = 1;     // tingkat panas untuk piksel yang terkena peluru dan ledakan sekunder
+        const TINGKAT_WARNA = [null, '#fb923c', '#facc15', '#ffffff'];
+        const TINGKAT_BERIKUT = [0, 0, 1, 2];
+        const TINGKAT_DURASI = [0, 1, 1, 1];
 
         // Komponen meriam (dalam piksel = meter)
         // Pusat putar = pusat alas = (48, 48) di sprite 96 × 96. Semua sprite digambar relatif ke pusat ini.
@@ -280,7 +284,7 @@
                 dunia.hot.add(c);
                 tandaiChunk(c.chunk);
             }
-            if (tingkat === MAX_TINGKAT && !c.gosong[idx]) {
+            if (tingkat === MAX_PANAS && !c.gosong[idx]) {
                 c.gosong[idx] = 1;
                 tandaiChunk(c.chunk);
             }
@@ -350,7 +354,7 @@
                     if (d > 4) continue;
                     const idx = y * PIX + x;
                     if (c.pix[idx] === 0) continue;
-                    const t = Math.max(1, tingkat - Math.floor(d * 1.5));
+                    const t = Math.max(1, Math.min(MAX_PANAS, tingkat - Math.floor(d * 1.5)));
                     setHeat(c, idx, t);
                 }
             }
@@ -642,7 +646,7 @@
             b.tembus++;
             b.ketahanan--;
 
-            if (b.tingkat < MAX_TINGKAT) {
+            if (b.tingkat < MAX_TINGKAT_PELURU) {
                 b.tingkat++;
                 b.kecepatan = Math.floor(b.kecepatan * PENGURANGAN_TINGKAT);
             }
@@ -659,7 +663,7 @@
                     if (Math.random() < PANAS_CHANCE) {
                         hapusPiksel(c, nidx);
                     } else {
-                        setHeat(c, nidx, Math.min(2, b.tingkat));
+                        setHeat(c, nidx, TINGKAT_LANGSUNG);
                         b.panas++;
                     }
                 }
@@ -1178,7 +1182,7 @@
         }
 
         function hitungStatus() {
-            const tingkat = new Array(MAX_TINGKAT + 1).fill(0);
+            const tingkat = new Array(MAX_PANAS + 1).fill(0);
             let gosong = 0, pakaiTimer = 0, total = 0;
             for (const c of dunia.sels) {
                 for (let i = 0; i < N; i++) {
@@ -1203,7 +1207,7 @@
                 '--- per tingkat ---',
                 `Dingin (0)  : ${s.tingkat[0]}`
             ];
-            for (let t = 1; t <= MAX_TINGKAT; t++) baris.push(`Tingkat ${t}    : ${s.tingkat[t]}`);
+            for (let t = 1; t <= MAX_PANAS; t++) baris.push(`Tingkat ${t}    : ${s.tingkat[t]}`);
 
             const pad = 8, lh = 15, w = 200, h = pad * 2 + lh * baris.length;
             const x = canvas.width - w - 10, y = 60;
@@ -1223,7 +1227,7 @@
                 'Tembakan terakhir',
                 `Kecepatan awal   : ${lastShot.awal} px/s`,
                 `Piksel tembus    : ${lastShot.tembus}`,
-                `Tingkat tertinggi: ${lastShot.tingkat}/${MAX_TINGKAT}`,
+                `Tingkat tertinggi: ${lastShot.tingkat}/${MAX_TINGKAT_PELURU}`,
                 `Piksel panas     : ${lastShot.panas}`,
                 `Ketahanan sisa   : ${lastShot.ketahanan}`,
                 `Kecepatan sisa   : ${lastShot.sisa} px/s`
