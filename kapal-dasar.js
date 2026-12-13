@@ -122,11 +122,22 @@ const ASET = {
     pendorong32x48: 'pendorong-32x48px.png',
     pendorong16x32: 'pendorong-16x32px.png',
     samping16x16: 'pendorongsamping-16x16px.png',
+    alas96x96: 'alas-96x96px.png',
+    rumah96x96: 'rumahlaras-96x96px.png',
+    laras96x144: 'laras-96x144px.png',
     apiUtama: FILE_API_UTAMA,
     apiSamping: FILE_API_SAMPING
 };
 // Aset api tidak dipotong menjadi bentuk sel, jadi dilewati saat membaca bentuk
 const ASET_API = ['apiUtama', 'apiSamping'];
+
+// Meriam: alas adalah bagian sungguhan, rumah dan laras hanya tampilan (sama dengan tes build).
+// dx, dy: posisi dalam sel relatif terhadap alas.
+const MERIAM_ID = 'alas96x96';
+const TAMPILAN_MERIAM = [
+    { id: 'rumah96x96', dx: 0, dy: 0 },
+    { id: 'laras96x144', dx: 0, dy: -3 }
+];
 
 // ==========================================
 // 2. STATUS
