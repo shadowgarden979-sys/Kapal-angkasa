@@ -94,6 +94,7 @@ function sh(c) {
     return c.flip ? b.flip[c.rot] : b.rot[c.rot];
 }
 function cellAbs(c) {
+    if (c.visual) return [];   // tampilan saja (rumah dan laras meriam) tidak menempati sel
     return sh(c).cells.map(([x, y]) => [c.ox + x, c.oy + y]);
 }
 function sameSet(a, b) {
@@ -134,6 +135,19 @@ function pasangPermanen() {
     ];
 }
 
+// Rumah dan laras untuk satu alas meriam. Hanya tampilan: tidak menempati sel dan tidak ikut massa.
+function tampilanMeriam(alas) {
+    return TAMPILAN_MERIAM.map(t => ({
+        id: t.id,
+        ox: alas.ox + t.dx + bentuk[t.id].minI,
+        oy: alas.oy + t.dy + bentuk[t.id].minJ,
+        rot: 0,
+        flip: alas.flip,
+        permanen: false,
+        visual: true
+    }));
+}
+
 function bentukDariDesain(d) {
     AREA = d.area || AREA_DEF;
     const list = pasangPermanen();
@@ -150,15 +164,19 @@ function bentukDariDesain(d) {
 
     for (const e of d.bentuk || []) {
         if (!e || !bentuk[e.id] || e.id === 'kerangka' || e.id === 'inti' ||
+            TAMPILAN_MERIAM.some(t => t.id === e.id) ||   // rumah dan laras hanya lahir dari alas
             !Number.isInteger(e.x) || !Number.isInteger(e.y)) { galat++; continue; }
-        const rot = ((e.rot || 0) % 4 + 4) % 4;
+        // Alas meriam tidak diputar (sama dengan tes build)
+        const rot = e.id === MERIAM_ID ? 0 : ((e.rot || 0) % 4 + 4) % 4;
         const a = { id: e.id, ox: e.x, oy: e.y, rot, flip: false, permanen: false };
         if (!tambah(a)) { galat++; continue; }
+        if (e.id === MERIAM_ID) list.push(...tampilanMeriam(a));
         if (e.cermin === true) {
             const s = sh(a);
             const b = { id: e.id, ox: AREA - e.x - s.w, oy: e.y, rot, flip: true, permanen: false };
             if (sameSet(cellAbs(a), cellAbs(b))) continue;
             if (!tambah(b)) galat++;
+            else if (e.id === MERIAM_ID) list.push(...tampilanMeriam(b));
         }
     }
 
