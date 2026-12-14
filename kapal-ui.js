@@ -263,6 +263,7 @@ function loop(now) {
         kamera.x = kapal.x;
         kamera.y = kapal.y;
     }
+    if (fisika) updateMeriam(dt);
     gambar();
     try { updateSuara(); } catch (err) { tampilPesan('Error suara: ' + err.message); }
     requestAnimationFrame(loop);
