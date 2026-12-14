@@ -189,9 +189,11 @@ function gambarKapalPada(x, y, th, alpha, sorot, efek) {
     ctx.imageSmoothingEnabled = false;
 
     for (const c of comps) {
+        if (c.visual) continue;   // rumah dan laras digambar oleh meriam, ikut berputar
         const s = sh(c);
         ctx.drawImage(s.canvas, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C);
     }
+    gambarMeriam(f);
 
     // Garis tepi: satu gambar, bukan per sel
     if (sorot && garisTepi) ctx.drawImage(garisTepi.img, garisTepi.x, garisTepi.y);
@@ -345,6 +347,8 @@ function gambar() {
     gambarJalur();
     gambarBayangan();
     gambarKapal();
+    gambarPeluru();
+    gambarBidikan();
     gambarPenandaTepi();
     gambarHUD();
 }
