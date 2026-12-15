@@ -136,7 +136,11 @@ canvas.addEventListener('pointerdown', aman('pointerdown', e => {
     const pt = { id: e.pointerId, sx: p.x, sy: p.y, lx: p.x, ly: p.y, moved: false, aksi: 'pan', timer: null };
     ptr = pt;
 
-    if (fisika && dekatUjung(p)) {
+    if (dekatBidik(p)) {
+        // Ikon crosshair: seret untuk menggeser bidikan, kamera tidak ikut bergerak
+        pt.aksi = 'bidik';
+        setBidikDariLayar(p);
+    } else if (fisika && dekatUjung(p)) {
         // Ujung rute: seret langsung untuk menyambung, tanpa tahan
         pt.aksi = 'sambung';
         draftPts = [{ x: kapal.target.x, y: kapal.target.y }];
@@ -187,6 +191,8 @@ canvas.addEventListener('pointermove', aman('pointermove', e => {
     if (ptr.aksi === 'pan') {
         kamera.x -= dx / kamera.s;
         kamera.y -= dy / kamera.s;
+    } else if (ptr.aksi === 'bidik') {
+        setBidikDariLayar(p);
     } else if (ptr.aksi === 'rute' || ptr.aksi === 'sambung') {
         const w = { x: dariSX(p.x), y: dariSY(p.y) };
         const last = draftPts[draftPts.length - 1];
