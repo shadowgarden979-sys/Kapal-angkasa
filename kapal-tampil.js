@@ -348,8 +348,18 @@ function gambar() {
     gambarBayangan();
     gambarKapal();
     gambarPeluru();
+    gambarKilatan();
     gambarBidikan();
     gambarPenandaTepi();
-    gambarHUD();
+    if (panelAktif) gambarHUD();
+}
+
+// Panel diagnosa: default mati agar tidak menutupi kapal
+let panelAktif = false;
+const btnPanel = document.getElementById('btn-panel');
+if (btnPanel) {
+    const perbarui = () => { btnPanel.textContent = panelAktif ? 'Panel: on' : 'Panel: off'; };
+    btnPanel.addEventListener('click', () => { panelAktif = !panelAktif; perbarui(); });
+    perbarui();
 }
 
