@@ -56,17 +56,6 @@ function gambarPeluru() {
             ctx.stroke();
         }
 
-        // Cahaya kepala
-        const r = Math.max(6, 8 * kamera.s);
-        const cg = ctx.createRadialGradient(hx, hy, 0, hx, hy, r);
-        cg.addColorStop(0, 'rgba(255,255,255,0.9)');
-        cg.addColorStop(0.4, 'rgba(255,190,90,0.5)');
-        cg.addColorStop(1, 'rgba(255,150,50,0)');
-        ctx.fillStyle = cg;
-        ctx.beginPath();
-        ctx.arc(hx, hy, r, 0, Math.PI * 2);
-        ctx.fill();
-
         // Sprite peluru searah kecepatan
         const ang = Math.atan2(b.vx, -b.vy);
         const lw = Math.max(PELURU_MIN_LEBAR, 4 * kamera.s);
