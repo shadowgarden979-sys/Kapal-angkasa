@@ -69,7 +69,49 @@ function jadwalkanKlip() {
     }
 }
 
+// ==========================================
+// 11b. SUARA TEMBAKAN (satu klip, dimainkan tiap laras menembak)
+// ==========================================
+const SFX_TEMBAK_SRC = 'tembakan.mp3';
+const SFX_TEMBAK_VOLUME = 0.8;
+const SFX_TEMBAK_JEDA = 0.08;   // detik, batas minimum antar bunyi tembakan
+let sfxTembakData = null, sfxTembakBuf = null, sfxTembakDekode = false, sfxTembakTerakhir = -1;
+
+function ambilDataTembak() {
+    fetch(SFX_TEMBAK_SRC, { cache: 'force-cache' })
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+        .then(b => { sfxTembakData = b; })
+        .catch(err => tampilPesan('Suara tembakan gagal dimuat: ' + err.message));
+}
+
+function pastikanBufferTembak() {
+    if (sfxTembakBuf || sfxTembakDekode || !actx || !sfxTembakData) return;
+    sfxTembakDekode = true;
+    actx.decodeAudioData(sfxTembakData.slice(0))
+        .then(b => { sfxTembakBuf = b; })
+        .catch(err => tampilPesan('Suara tembakan gagal didekode: ' + err.message));
+}
+
+// Dipanggil dari tembak(): klip langsung ke speaker, tidak lewat volume pendorong
+function mainkanTembak() {
+    if (!actx || !sfxTembakBuf) return;
+    const sekarang = actx.currentTime;
+    if (sekarang - sfxTembakTerakhir < SFX_TEMBAK_JEDA) return;
+    sfxTembakTerakhir = sekarang;
+    const src = actx.createBufferSource();
+    src.buffer = sfxTembakBuf;
+    const g = actx.createGain();
+    g.gain.value = SFX_TEMBAK_VOLUME;
+    src.connect(g);
+    g.connect(actx.destination);
+    src.start();
+    src.onended = () => { src.disconnect(); g.disconnect(); };
+}
+
+ambilDataTembak();
+
 function updateSuara() {
+    pastikanBufferTembak();
     // Fraksi daya: gaya yang benar-benar dipakai dibagi total gaya maksimum semua pendorong
     let fraksiDaya = 0;
     if (fisika && fisika.totalFmax > 0) {
