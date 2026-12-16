@@ -1,12 +1,11 @@
-// kapal-meriam.js | versi 1 | Meriam: bidik, tembak, recoil, dan kilatan
-// Satuan: 1 px = 1 m. Peluru dibuat oleh kapal-peluru.js.
-// Angka recoil dan kilatan diambil dari tes-meriam3.html.
+// kapal-meriam.js | versi 2 | Meriam: crosshair berorbit, bidik per laras, tembak, recoil, kilatan
+// Satuan: 1 px = 1 m. Peluru dibuat oleh kapal-peluru.js. Suara tembakan dari kapal-suara.js.
 
 // Rumah berputar 6 derajat per detik
 const MERIAM_OMEGA_RUMAH = 6 * Math.PI / 180;
 const MERIAM_RELOAD = 10;              // detik, per laras
 const MERIAM_JEDA_ANTAR = 2;           // detik, antar laras
-const MERIAM_TOLERANSI_BIDIK = 0.05;   // rad, sekitar 3 derajat
+const MERIAM_TOLERANSI_PX = 2;         // selisih maksimal garis tembak dari crosshair, diukur di titik sasaran
 const MERIAM_JARAK_LARAS = 16;         // px, pusat ke pusat antar laras
 const MERIAM_UJUNG_LARAS_Y = -96;      // px, ujung atas laras relatif pusat putar
 const MERIAM_RECOIL_RUMAH = 2;         // px
@@ -14,10 +13,11 @@ const MERIAM_RECOIL_LARAS = 5;         // px, tambahan untuk laras yang menembak
 const MERIAM_RECOIL_DURASI = 0.5;      // detik
 
 const KILATAN_SKALA = 0.25, KILATAN_DURASI = 0.06, KILATAN_MAJU = 0.5;
-const BIDIK_RADIUS = 800;              // px, jarak maksimal crosshair dari kapal
+const BIDIK_JARAK = 300;               // px dari pusat kapal, tetap (crosshair berorbit)
 const BIDIK_SENTUH = 40;               // px, jarak sentuh ke ikon crosshair
 
-const bidikan = { aktif: false, tembak: false, ada: false, x: 0, y: 0 };
+// sudut: posisi crosshair di orbit, 0 = depan kapal (atas layar), searah jarum jam
+const bidikan = { aktif: false, tembak: false, sudut: 0, x: 0, y: 0 };
 const gbrKilatan = [new Image(), new Image()];
 gbrKilatan[0].src = 'kilatan1.png';
 gbrKilatan[1].src = 'kilatan2.png';
@@ -55,12 +55,36 @@ function pusatPutar(c) {
     return { x: c.ox * C + s.w * C / 2 - fisika.cmx, y: c.oy * C + s.h * C / 2 - fisika.cmy };
 }
 
-// Sudut turret (relatif kapal) agar moncong menghadap crosshair
-function sudutKeBidik(p) {
-    const P = putarTitik(p.x, p.y, kapal.th);
-    const dx = bidikan.x - (kapal.x + P.x);
-    const dy = bidikan.y - (kapal.y + P.y);
-    return sudutNormal(Math.atan2(dx, -dy) - kapal.th);
+// Crosshair tetap pada orbit BIDIK_JARAK dari pusat kapal, mengikuti gerak kapal
+function letakkanBidik() {
+    if (!fisika) return;
+    bidikan.x = kapal.x + BIDIK_JARAK * Math.sin(bidikan.sudut);
+    bidikan.y = kapal.y - BIDIK_JARAK * Math.cos(bidikan.sudut);
+}
+
+// Geser crosshair di sepanjang orbit: hanya sudut yang berubah, jarak tetap
+function setBidikDariLayar(p) {
+    if (!fisika) return;
+    const dx = dariSX(p.x) - kapal.x, dy = dariSY(p.y) - kapal.y;
+    if (dx === 0 && dy === 0) return;
+    bidikan.sudut = Math.atan2(dx, -dy);
+    letakkanBidik();
+}
+
+// Untuk satu laras: sudut turret yang membuat garis tembak laras itu melewati crosshair.
+// Posisi moncong ikut berubah saat turret berputar, jadi dihitung berulang (3 kali sudah cukup,
+// karena geser laras kecil dibanding jarak crosshair).
+// Hasil: sudut turret dan jarak moncong ke crosshair.
+function bidikLaras(t, p, g) {
+    const geser = [-MERIAM_JARAK_LARAS, 0, MERIAM_JARAK_LARAS][g];
+    let s = t.sudut, mx = kapal.x, my = kapal.y;
+    for (let k = 0; k < 3; k++) {
+        const u = putarTitik(geser, MERIAM_UJUNG_LARAS_Y, s);
+        const m = putarTitik(p.x + u.x, p.y + u.y, kapal.th);
+        mx = kapal.x + m.x; my = kapal.y + m.y;
+        s = sudutNormal(Math.atan2(bidikan.x - mx, -(bidikan.y - my)) - kapal.th);
+    }
+    return { sudut: s, jarak: Math.hypot(bidikan.x - mx, bidikan.y - my) };
 }
 
 function tembak(t, p) {
@@ -76,6 +100,7 @@ function tembak(t, p) {
     const vy = kapal.vy + kapal.w * mulut.x;
     const x = kapal.x + mulut.x, y = kapal.y + mulut.y;
     tambahPeluru(x, y, vx + arah.x * PELURU_KECEPATAN, vy + arah.y * PELURU_KECEPATAN);
+    mainkanTembak();
     efekKilatan.push({ x, y, ang: Math.atan2(arah.y, arah.x), img: gbrKilatan[g % 2], life: KILATAN_DURASI });
     t.recoilT[g] = 0;
     t.siap[g] = MERIAM_RELOAD;
@@ -87,12 +112,14 @@ function tembak(t, p) {
 // Dipanggil dari loop setiap frame
 function updateMeriam(dt) {
     if (!fisika) return;
+    letakkanBidik();
     for (const c of daftarAlas()) {
         const t = turretDari(c);
         const p = pusatPutar(c);
-        const tujuan = bidikan.aktif ? sudutKeBidik(p) : t.sudut;
         if (bidikan.aktif) {
-            const beda = sudutNormal(tujuan - t.sudut);
+            // Putar rumah menuju sudut yang dibutuhkan laras yang sedang giliran
+            const b = bidikLaras(t, p, t.giliran);
+            const beda = sudutNormal(b.sudut - t.sudut);
             const langkahMax = MERIAM_OMEGA_RUMAH * dt;
             t.sudut = sudutNormal(t.sudut + Math.max(-langkahMax, Math.min(langkahMax, beda)));
         }
@@ -103,10 +130,12 @@ function updateMeriam(dt) {
         t.cooldownAntar = Math.max(0, t.cooldownAntar - dt);
         t.rumahT = Math.min(1, t.rumahT + dt / MERIAM_RECOIL_DURASI);
 
-        const siapTembak = bidikan.aktif && bidikan.tembak &&
-            t.cooldownAntar <= 0 && t.siap[t.giliran] <= 0 &&
-            Math.abs(sudutNormal(tujuan - t.sudut)) < MERIAM_TOLERANSI_BIDIK;
-        if (siapTembak) tembak(t, p);
+        if (bidikan.aktif && bidikan.tembak && t.cooldownAntar <= 0 && t.siap[t.giliran] <= 0) {
+            // Cek setelah rumah bergerak: selisih garis tembak di titik sasaran harus <= toleransi
+            const cek = bidikLaras(t, p, t.giliran);
+            const selisih = Math.abs(sudutNormal(cek.sudut - t.sudut)) * cek.jarak;
+            if (selisih <= MERIAM_TOLERANSI_PX) tembak(t, p);
+        }
     }
     updatePeluru(dt);
     for (const f of efekKilatan) f.life -= dt;
@@ -149,16 +178,16 @@ function gambarKilatan() {
     }
 }
 
-// Crosshair: ikon yang bisa disentuh dan digeser, dibatasi radius dari kapal
+// Orbit tipis dan ikon crosshair
 function gambarBidikan() {
     if (!bidikan.aktif || !fisika) return;
     const X = sx(bidikan.x), Y = sy(bidikan.y);
     ctx.save();
-    // Batas jangkauan crosshair, redup
+    // Orbit: lintasan crosshair, redup
     ctx.strokeStyle = 'rgba(248,113,113,0.25)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(sx(kapal.x), sy(kapal.y), BIDIK_RADIUS * kamera.s, 0, 2 * Math.PI);
+    ctx.arc(sx(kapal.x), sy(kapal.y), BIDIK_JARAK * kamera.s, 0, 2 * Math.PI);
     ctx.stroke();
     // Ikon crosshair
     ctx.strokeStyle = '#f87171';
@@ -177,20 +206,6 @@ function dekatBidik(p) {
     return Math.hypot(p.x - sx(bidikan.x), p.y - sy(bidikan.y)) <= BIDIK_SENTUH;
 }
 
-// Geser crosshair ke titik sentuh, tetapi tidak lebih jauh dari BIDIK_RADIUS dari kapal
-function setBidikDariLayar(p) {
-    if (!fisika) return;
-    const wx = dariSX(p.x), wy = dariSY(p.y);
-    let dx = wx - kapal.x, dy = wy - kapal.y;
-    const d = Math.hypot(dx, dy);
-    if (d > BIDIK_RADIUS) {
-        dx *= BIDIK_RADIUS / d;
-        dy *= BIDIK_RADIUS / d;
-    }
-    bidikan.x = kapal.x + dx;
-    bidikan.y = kapal.y + dy;
-}
-
 function perbaruiTombolMeriam() {
     const tb = document.getElementById('btn-bidik');
     const tt = document.getElementById('btn-tembak');
@@ -201,12 +216,7 @@ function perbaruiTombolMeriam() {
 }
 document.getElementById('btn-bidik').addEventListener('click', () => {
     bidikan.aktif = !bidikan.aktif;
-    if (bidikan.aktif && !bidikan.ada && fisika) {
-        // Letakkan crosshair 300 px di depan kapal, lalu bisa digeser
-        bidikan.x = kapal.x;
-        bidikan.y = kapal.y - 300;
-        bidikan.ada = true;
-    }
+    if (bidikan.aktif) letakkanBidik();
     if (!bidikan.aktif) bidikan.tembak = false;
     perbaruiTombolMeriam();
 });
