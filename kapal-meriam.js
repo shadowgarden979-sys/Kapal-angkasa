@@ -13,7 +13,7 @@ const MERIAM_RECOIL_LARAS = 5;         // px, tambahan untuk laras yang menembak
 const MERIAM_RECOIL_DURASI = 0.5;      // detik
 
 const KILATAN_SKALA = 0.25, KILATAN_DURASI = 0.06, KILATAN_MAJU = 0.5;
-const BIDIK_JARAK = 300;               // px dari pusat kapal, tetap (crosshair berorbit)
+const BIDIK_JARAK = 800;               // px dari pusat kapal, tetap (crosshair berorbit)
 const BIDIK_SENTUH = 40;               // px, jarak sentuh ke ikon crosshair
 
 // sudut: posisi crosshair di orbit, 0 = depan kapal (atas layar), searah jarum jam
