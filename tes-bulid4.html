@@ -39,6 +39,7 @@ textarea{width:100%;font:12px monospace;background:#000;color:#fde68a;border:2px
 <div id="opsi">
     <button id="btn-grid">Grid: On</button>
     <button id="btn-cermin">Cermin: Off</button>
+    <button id="btn-seret">Seret: Tempat</button>
 </div>
 <div id="zoom"></div>
 <div id="bilah"></div>
@@ -151,6 +152,7 @@ const tombolSalin = document.getElementById('salin');
 const opsi = document.getElementById('opsi');
 const btnGrid = document.getElementById('btn-grid');
 const btnCermin = document.getElementById('btn-cermin');
+const btnSeret = document.getElementById('btn-seret');
 const modal = document.getElementById('modal');
 const modalJudul = document.getElementById('modal-judul');
 const modalIsi = document.getElementById('modal-isi');
@@ -175,6 +177,8 @@ let aksi = null;            // 'tempat' | 'hapus' | 'pan' | 'pinch'
 let kursor = null;
 let terakhirSel = null;
 let sudahSnap = false;
+let sudahSnapTempat = false; // satu langkah undo per seretan penempatan
+let seretMode = 'tempat';    // 'tempat' | 'geser': seret dengan alat menempatkan atau menggeser kamera
 let pinch = null;
 let siapAset = false;
 let galatAset = '';
@@ -564,9 +568,9 @@ function undo() {
     bangunOcc();
 }
 
-function taruhGrup(grup) {
+function taruhGrup(grup, tanpaSnap) {
     if (validasiKandidat(grup)) return false;
-    simpan();
+    if (!tanpaSnap) simpan();
     if (grup.length > 1) {
         const g = gidBaru();
         grup.forEach(c => { c.gid = g; });
@@ -574,6 +578,34 @@ function taruhGrup(grup) {
     comps.push(...grup);
     bangunOcc();
     return true;
+}
+
+// Tempatkan satu salinan alat di sel tertentu. Salinan yang tidak valid (tumpang tindih atau
+// putus dari inti) dilewati diam-diam. Snapshot undo dibuat sekali per seretan.
+function tempatDiSel(sel) {
+    if (!alat || alat === 'hapus') return false;
+    const rot = rotUntuk(alat);
+    const { ox, oy } = anchor(alat, sel, rot);
+    const grup = grupUntuk(alat, ox, oy, rot);
+    if (validasiKandidat(grup)) return false;
+    if (!sudahSnapTempat) { simpan(); sudahSnapTempat = true; }
+    return taruhGrup(grup, true);
+}
+
+// Garis antar sel untuk seret penempatan, supaya gerakan cepat tidak melewatkan sel
+function sapuTempat(a, b) {
+    let x0 = a.i, y0 = a.j;
+    const x1 = b.i, y1 = b.j;
+    const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    while (true) {
+        tempatDiSel({ i: x0, j: y0 });
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
 }
 
 // Hapus satu bagian. Kalau bagian itu punya pasangan cermin, pasangannya ikut dihapus.
@@ -707,6 +739,8 @@ function segarkanOpsi() {
     btnGrid.classList.toggle('aktif', gridOn);
     btnCermin.textContent = 'Cermin: ' + (cerminOn ? 'On' : 'Off');
     btnCermin.classList.toggle('aktif', cerminOn);
+    btnSeret.textContent = 'Seret: ' + (seretMode === 'tempat' ? 'Tempat' : 'Geser');
+    btnSeret.classList.toggle('aktif', seretMode === 'geser');
 }
 
 function keBangun() {
@@ -1352,6 +1386,11 @@ tombolMenu.addEventListener('click', bukaMenu);
 tombolSalin.addEventListener('click', salinDesain);
 btnGrid.addEventListener('click', () => { gridOn = !gridOn; segarkanOpsi(); });
 btnCermin.addEventListener('click', () => { cerminOn = !cerminOn; segarkanOpsi(); });
+btnSeret.addEventListener('click', () => {
+    seretMode = seretMode === 'tempat' ? 'geser' : 'tempat';
+    aksi = null;
+    segarkanOpsi();
+});
 
 // ==========================================
 // 14. GAMBAR
@@ -1579,9 +1618,12 @@ kanvas.addEventListener('pointerdown', e => {
         sudahSnap = false;
         terakhirSel = kursor;
         hapusDi(kursor.i, kursor.j);
-    } else if (mode === 'bangun' && alat) {
+    } else if (mode === 'bangun' && alat && seretMode === 'tempat') {
         aksi = 'tempat';
         holoSampai = 0;
+        sudahSnapTempat = false;
+        terakhirSel = kursor;
+        tempatDiSel(kursor);
     } else {
         aksi = 'pan';
     }
@@ -1604,6 +1646,9 @@ kanvas.addEventListener('pointermove', e => {
     } else if (aksi === 'hapus') {
         if (terakhirSel) sapuGaris(terakhirSel, kursor);
         terakhirSel = kursor;
+    } else if (aksi === 'tempat' && ptrs.size === 1) {
+        if (terakhirSel) sapuTempat(terakhirSel, kursor);
+        terakhirSel = kursor;
     } else if (aksi === 'pan' && ptrs.size === 1) {
         kamera.x -= dx / kamera.skala;
         kamera.y -= dy / kamera.skala;
@@ -1616,11 +1661,7 @@ function lepas(e, batal) {
     ptrs.delete(e.pointerId);
     if (ptrs.size > 0) return;
 
-    if (aksi === 'tempat' && !batal && alat) {
-        const pos = selDari(p.x, p.y);
-        const { ox, oy } = anchor(alat, pos, rotUntuk(alat));
-        taruhGrup(grupUntuk(alat, ox, oy, rotUntuk(alat)));
-    }
+    // Penempatan sudah terjadi saat jari menyentuh dan bergerak (lihat tempatDiSel)
     aksi = null;
     pinch = null;
     terakhirSel = null;
