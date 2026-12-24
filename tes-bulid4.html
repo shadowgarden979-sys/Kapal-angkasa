@@ -1762,10 +1762,82 @@ function gambarError() {
     ctx.restore();
 }
 
+// ==========================================
+// PENGUKUR WAKTU (sementara, untuk uji performa)
+// Angka per fungsi inklusif: fungsi yang memanggil fungsi lain ikut terhitung.
+// Diatur dengan UKUR_AKTIF. Hapus blok ini kalau sudah tidak diperlukan.
+// ==========================================
+const UKUR_AKTIF = true;
+const UKUR_NAMA = ['gambarComp', 'tampilKisi', 'gambarGhost', 'gambarHologram', 'gambarHUD',
+    'statusGhost', 'validasiKandidat', 'bangunOcc', 'terhubungSet', 'aturanPendorong',
+    'aturanSelMiring', 'cekSisaValid', 'tempatDiSel', 'hapusDi', 'buatGrup'];
+let ukurData = {}, ukurFrame = { n: 0, total: 0, maks: 0 }, ukurTampil = null, ukurMulai = 0;
+
+function catatUkur(nama, d) {
+    const e = ukurData[nama] || (ukurData[nama] = { n: 0, total: 0, maks: 0 });
+    e.n++; e.total += d; if (d > e.maks) e.maks = d;
+}
+
+function pasangUkur() {
+    if (!UKUR_AKTIF) return;
+    for (const nama of UKUR_NAMA) {
+        const asli = window[nama];
+        if (typeof asli !== 'function') continue;
+        window[nama] = function (...args) {
+            const t = performance.now();
+            try { return asli.apply(this, args); }
+            finally { catatUkur(nama, performance.now() - t); }
+        };
+    }
+}
+
+function catatFrame(d) {
+    ukurFrame.n++; ukurFrame.total += d; if (d > ukurFrame.maks) ukurFrame.maks = d;
+}
+
+function gambarOverlayUkur() {
+    if (!ukurTampil) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    const lh = 12, n = ukurTampil.length, y0 = H - 6;
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    ctx.fillRect(4, y0 - lh * n - 2, Math.min(W - 8, 440), lh * n + 6);
+    ctx.fillStyle = '#a7f3d0';
+    ukurTampil.forEach((t, k) => ctx.fillText(t, 8, y0 - lh * (n - 1 - k)));
+    ctx.restore();
+}
+
+// Ringkasan dihitung ulang tiap 1 detik; angka per frame tetap ditampilkan di antaranya
+function gambarUkur(now) {
+    if (!UKUR_AKTIF) return;
+    if (!ukurMulai) ukurMulai = now;
+    if (now - ukurMulai >= 1000) {
+        const detik = (now - ukurMulai) / 1000;
+        const baris = [
+            `fps ${(ukurFrame.n / detik).toFixed(1)}  frame rata ${(ukurFrame.total / Math.max(1, ukurFrame.n)).toFixed(1)} ms  maks ${ukurFrame.maks.toFixed(1)} ms`
+        ];
+        for (const nama of UKUR_NAMA) {
+            const e = ukurData[nama];
+            if (!e) continue;
+            baris.push(`${nama}: ${(e.n / detik).toFixed(0)}x/s  rata ${(e.total / e.n).toFixed(3)} ms  maks ${e.maks.toFixed(2)}`);
+        }
+        ukurTampil = baris;
+        ukurData = {};
+        ukurFrame = { n: 0, total: 0, maks: 0 };
+        ukurMulai = now;
+    }
+    gambarOverlayUkur();
+}
+
 function loop(now) {
+    const t0 = performance.now();
     try { gambar(now); }
     catch (err) { galatRun = String(err && err.message || err); }
     gambarError();
+    if (UKUR_AKTIF) { catatFrame(performance.now() - t0); gambarUkur(now); }
     requestAnimationFrame(loop);
 }
 
@@ -1862,6 +1934,7 @@ buatZoom();
 segarkanOpsi();
 fetchDaftar();
 muatTema('stasiun');
+pasangUkur();
 requestAnimationFrame(loop);
 </script>
 </body>
