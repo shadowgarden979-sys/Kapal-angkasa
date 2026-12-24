@@ -439,6 +439,7 @@ function selAbsolut(c) {
 // Dibangun ulang penuh hanya kalau hubKotor (hapus, undo, impor, muat). Penempatan memperbaruinya secara lokal.
 let hubIdx = new Set(), hubKotor = true;
 let blokPenuhKotor = true;
+let ovPenuhKotor = true, ovCanvas = null;   // peta ringkas untuk zoom kecil
 
 function bangunOcc() {
     versiComps++;
@@ -448,6 +449,7 @@ function bangunOcc() {
     });
     hubKotor = true;
     blokPenuhKotor = true;
+    ovPenuhKotor = true;
 }
 
 function pastikanHub() {
@@ -781,6 +783,10 @@ function taruhGrup(grup, tanpaSnap, sudahValid = false) {
     }
     if (!blokPenuhKotor && blokIndex) {
         for (let idx = awal; idx < comps.length; idx++) tambahKeIndexBlok(comps[idx], idx);
+    }
+    if (ovCanvas && !ovPenuhKotor) {
+        const og = ovCanvas.getContext('2d');
+        for (let idx = awal; idx < comps.length; idx++) gambarKomponenKe(og, comps[idx], OV_PX_PER_SEL, 0, 0);
     }
     versiComps++;
     return true;
@@ -1679,8 +1685,40 @@ function tambahKeIndexBlok(c, idx) {
         const k = kunci(bi, bj);
         if (!blokIndex.has(k)) blokIndex.set(k, []);
         blokIndex.get(k).push(idx);
-        blokCache.delete(k);
+        // Blok yang sudah punya kanvas langsung diberi komponen baru; blok kosong dibangun ulang saat dibutuhkan
+        const kan = blokCache.get(k);
+        if (kan) gambarKomponenKe(kan.getContext('2d'), c, C * SKALA_BLOK, bi * BLOK_SEL, bj * BLOK_SEL);
+        else if (kan === null) blokCache.delete(k);
     }
+}
+
+// Menggambar satu komponen ke kanvas dengan sk piksel per sel, relatif terhadap titik (ox0, oy0)
+function gambarKomponenKe(g, c, sk, ox0, oy0) {
+    const s = sh(c);
+    const x = Math.round((c.ox - ox0) * sk), y = Math.round((c.oy - oy0) * sk);
+    const x1 = Math.round((c.ox - ox0 + s.w) * sk), y1 = Math.round((c.oy - oy0 + s.h) * sk);
+    g.drawImage(s.canvas, x, y, x1 - x, y1 - y);
+}
+
+// Peta ringkas: seluruh area dalam satu kanvas, dipakai saat zoom kecil
+const OV_PX_PER_SEL = 2;
+const OV_SKALA_MAKS = 0.15;
+function bangunOverview() {
+    const S = AREA * OV_PX_PER_SEL;
+    ovCanvas = document.createElement('canvas');
+    ovCanvas.width = S; ovCanvas.height = S;
+    const g = ovCanvas.getContext('2d');
+    for (const c of comps) gambarKomponenKe(g, c, OV_PX_PER_SEL, 0, 0);
+    ovPenuhKotor = false;
+}
+function gambarOverview() {
+    if (!ovCanvas || ovPenuhKotor) bangunOverview();
+    const L = AREA * C;
+    const x0 = Math.round(toSX(0)), x1 = Math.round(toSX(L));
+    const y0 = Math.round(toSY(0)), y1 = Math.round(toSY(L));
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(ovCanvas, x0, y0, x1 - x0, y1 - y0);
+    ctx.imageSmoothingEnabled = false;
 }
 
 function pastikanBlok() {
@@ -1712,6 +1750,7 @@ function bangunBlok(bi, bj, daftar) {
 
 function gambarComps() {
     if (!CHUNK_AKTIF) { for (const c of comps) gambarComp(c, 1); return; }
+    if (kamera.skala < OV_SKALA_MAKS) { gambarOverview(); return; }
     pastikanBlok();
     const L = BLOK_SEL * C;
     const iA = Math.floor(dariSX(0) / L), iB = Math.floor(dariSX(W) / L);
@@ -2004,7 +2043,7 @@ function gambarUkur(now) {
     if (now - ukurMulai >= 1000) {
         const detik = (now - ukurMulai) / 1000;
         const baris = [
-            `fps ${(ukurFrame.n / detik).toFixed(1)}  frame rata ${(ukurFrame.total / Math.max(1, ukurFrame.n)).toFixed(1)} ms  maks ${ukurFrame.maks.toFixed(1)} ms`
+            `gambar/s ${(ukurFrame.n / detik).toFixed(1)}  frame rata ${(ukurFrame.total / Math.max(1, ukurFrame.n)).toFixed(1)} ms  maks ${ukurFrame.maks.toFixed(1)} ms`
         ];
         for (const nama of UKUR_NAMA) {
             const e = ukurData[nama];
@@ -2012,19 +2051,37 @@ function gambarUkur(now) {
             baris.push(`${nama}: ${(e.n / detik).toFixed(0)}x/s  rata ${(e.total / e.n).toFixed(3)} ms  maks ${e.maks.toFixed(2)}`);
         }
         ukurTampil = baris;
+        ukurVersi++;
         ukurData = {};
         ukurFrame = { n: 0, total: 0, maks: 0 };
         ukurMulai = now;
     }
-    gambarOverlayUkur();
+}
+
+// Sidik keadaan tampilan. Kalau tidak berubah dan tidak ada animasi, frame tidak digambar ulang.
+let sigGambar = '';
+let ukurVersi = 0;
+function sigTampilan(now) {
+    return [T.nama, kamera.x, kamera.y, kamera.skala, W, H, versiComps, mode, alat, rotSiap,
+        cerminOn, cermin4On, gridOn, kursor ? kursor.i + ',' + kursor.j : '', aksi, siapAset,
+        galatAset, galatRun, seretMode, ukurTampilOn ? ukurVersi : -1,
+        pesanSementara && now < pesanSementara.sampai ? 1 : 0,
+        pesanSementara ? pesanSementara.teks : '',
+        holoAlat || '', holoSampai, holoPos ? holoPos.i + ',' + holoPos.j : ''].join('|');
 }
 
 function loop(now) {
-    const t0 = performance.now();
-    try { gambar(now); }
-    catch (err) { galatRun = String(err && err.message || err); }
-    gambarError();
-    if (UKUR_AKTIF) { catatFrame(performance.now() - t0); gambarUkur(now); }
+    if (UKUR_AKTIF) gambarUkur(now);
+    const animasi = !!holoAlat && now <= holoSampai && aksi !== 'tempat';
+    const sig = sigTampilan(now);
+    if (animasi || sig !== sigGambar) {
+        sigGambar = sig;
+        const t0 = performance.now();
+        try { gambar(now); }
+        catch (err) { galatRun = String(err && err.message || err); }
+        gambarError();
+        if (UKUR_AKTIF) { gambarOverlayUkur(); catatFrame(performance.now() - t0); }
+    }
     requestAnimationFrame(loop);
 }
 
