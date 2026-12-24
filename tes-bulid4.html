@@ -1702,7 +1702,7 @@ function gambarKomponenKe(g, c, sk, ox0, oy0) {
 
 // Peta ringkas: seluruh area dalam satu kanvas, dipakai saat zoom kecil
 const OV_PX_PER_SEL = 2;
-const OV_SKALA_MAKS = 0.15;
+const OV_SKALA_MAKS = 0.25;
 function bangunOverview() {
     const S = AREA * OV_PX_PER_SEL;
     ovCanvas = document.createElement('canvas');
@@ -1727,7 +1727,9 @@ function pastikanBlok() {
 
 // Menggambar satu blok ke kanvas tersendiri pada SKALA_BLOK
 // Cache blok selalu dibuat pada skala tetap, supaya zoom tidak membangun ulang cache
-const SKALA_BLOK = 2;
+const SKALA_BLOK = 1;     // 1 piksel per px dunia = resolusi asli sprite (16 px per sel)
+const BLOK_BARU_PER_FRAME = 6;   // batas blok yang dibangun per frame, supaya zoom tidak membeku
+let blokTertunda = false;        // true kalau ada blok yang belum sempat dibangun dan digambar langsung
 function bangunBlok(bi, bj, daftar) {
     const L = BLOK_SEL * C;
     const S = L * SKALA_BLOK;
@@ -1755,6 +1757,25 @@ function gambarComps() {
     const L = BLOK_SEL * C;
     const iA = Math.floor(dariSX(0) / L), iB = Math.floor(dariSX(W) / L);
     const jA = Math.floor(dariSY(0) / L), jB = Math.floor(dariSY(H) / L);
+    // Blok terlihat yang belum punya kanvas. Kalau terlalu banyak, frame ini memakai peta ringkas
+    // dan hanya sebagian blok yang dibangun, supaya zoom tidak membeku.
+    let belum = 0;
+    for (let bi = iA; bi <= iB; bi++) for (let bj = jA; bj <= jB; bj++) {
+        const k = kunci(bi, bj);
+        if (!blokCache.has(k) && blokIndex.has(k)) belum++;
+    }
+    blokTertunda = belum > BLOK_BARU_PER_FRAME;
+    if (blokTertunda) {
+        gambarOverview();
+        let sisa = BLOK_BARU_PER_FRAME;
+        for (let bi = iA; bi <= iB && sisa > 0; bi++) for (let bj = jA; bj <= jB && sisa > 0; bj++) {
+            const k = kunci(bi, bj);
+            if (blokCache.has(k) || !blokIndex.has(k)) continue;
+            blokCache.set(k, bangunBlok(bi, bj, blokIndex.get(k)));
+            sisa--;
+        }
+        return;
+    }
     for (let bi = iA; bi <= iB; bi++) for (let bj = jA; bj <= jB; bj++) {
         const k = kunci(bi, bj);
         let kan = blokCache.get(k);
@@ -2043,7 +2064,7 @@ function gambarUkur(now) {
     if (now - ukurMulai >= 1000) {
         const detik = (now - ukurMulai) / 1000;
         const baris = [
-            `gambar/s ${(ukurFrame.n / detik).toFixed(1)}  frame rata ${(ukurFrame.total / Math.max(1, ukurFrame.n)).toFixed(1)} ms  maks ${ukurFrame.maks.toFixed(1)} ms`
+            `fps ${(ukurTick / detik).toFixed(1)}  gambar/s ${(ukurFrame.n / detik).toFixed(1)}  frame rata ${(ukurFrame.total / Math.max(1, ukurFrame.n)).toFixed(1)} ms  maks ${ukurFrame.maks.toFixed(1)} ms`
         ];
         for (const nama of UKUR_NAMA) {
             const e = ukurData[nama];
@@ -2052,6 +2073,7 @@ function gambarUkur(now) {
         }
         ukurTampil = baris;
         ukurVersi++;
+        ukurTick = 0;
         ukurData = {};
         ukurFrame = { n: 0, total: 0, maks: 0 };
         ukurMulai = now;
@@ -2061,6 +2083,7 @@ function gambarUkur(now) {
 // Sidik keadaan tampilan. Kalau tidak berubah dan tidak ada animasi, frame tidak digambar ulang.
 let sigGambar = '';
 let ukurVersi = 0;
+let ukurTick = 0;   // jumlah putaran loop (rAF), untuk fps
 function sigTampilan(now) {
     return [T.nama, kamera.x, kamera.y, kamera.skala, W, H, versiComps, mode, alat, rotSiap,
         cerminOn, cermin4On, gridOn, kursor ? kursor.i + ',' + kursor.j : '', aksi, siapAset,
@@ -2072,7 +2095,8 @@ function sigTampilan(now) {
 
 function loop(now) {
     if (UKUR_AKTIF) gambarUkur(now);
-    const animasi = !!holoAlat && now <= holoSampai && aksi !== 'tempat';
+    ukurTick++;
+    const animasi = (!!holoAlat && now <= holoSampai && aksi !== 'tempat') || blokTertunda;
     const sig = sigTampilan(now);
     if (animasi || sig !== sigGambar) {
         sigGambar = sig;
