@@ -59,6 +59,7 @@ const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const MAKS_PENDORONG_SISI = 5;
 const PENDORONG = ['pendorong32x48', 'pendorong16x32'];
 const FILE_DAFTAR = 'daftar-kapal.json';
+const FILE_DAFTAR_STASIUN = 'daftar-stasiun.json';
 const VERSI_DESAIN = 2;
 const VERSI_DAFTAR = 1;
 const MIN_KOSONG = 4;                // ruang kosong sepanjang ini atau lebih ditulis "kosong xN", selebihnya "."
@@ -912,7 +913,8 @@ function bukaMenu() {
     const k = document.createElement('div');
     k.className = 'kolom';
     k.appendChild(tombolModal('Impor Desain', bukaImpor));
-    k.appendChild(tombolModal('Daftar Kapal', bukaDaftar));
+    k.appendChild(tombolModal('Daftar Kapal', () => bukaDaftar()));
+    k.appendChild(tombolModal('Daftar Stasiun', () => bukaDaftar(FILE_DAFTAR_STASIUN, 'Daftar Stasiun')));
     k.appendChild(tombolModal('Kosong', () => { tutupModal(); kosongkan(); perbaruiTombol(); }));
     k.appendChild(tombolModal('Tema', bukaTema));
     k.appendChild(tombolModal('Tutup', tutupModal));
@@ -1020,10 +1022,10 @@ function bentukDesain(nama) {
 }
 
 // Membaca daftar-kapal.json dari repo. Mengembalikan jenis hasil supaya pesan galatnya jelas.
-function bacaDaftarRepo() {
+function bacaDaftarRepo(file = FILE_DAFTAR) {
     if (location.protocol === 'file:') return Promise.resolve({ kind: 'file' });
     if (!navigator.onLine) return Promise.resolve({ kind: 'offline' });
-    return fetch(FILE_DAFTAR, { cache: 'no-store' })
+    return fetch(file, { cache: 'no-store' })
         .then(r => {
             if (r.status === 404) return { kind: 'tidak_ada' };
             if (!r.ok) return { kind: 'http', status: r.status };
@@ -1039,24 +1041,24 @@ function bacaDaftarRepo() {
 }
 
 // Pesan untuk setiap jenis hasil baca daftar
-function pesanDaftar(kind, status) {
+function pesanDaftar(kind, status, file = FILE_DAFTAR) {
     switch (kind) {
-        case 'file': return 'Game dibuka dari file di HP, jadi daftar-kapal.json tidak bisa dibaca. Buka game lewat link GitHub Pages.';
-        case 'offline': return 'HP sedang offline, daftar-kapal.json tidak bisa dibaca.';
-        case 'tidak_ada': return 'daftar-kapal.json belum ada di repo.';
-        case 'json': return 'daftar-kapal.json rusak: isinya bukan JSON yang valid.';
-        case 'format': return 'Format daftar-kapal.json tidak sesuai: harus ada kunci "desain" yang berisi daftar.';
-        case 'http': return 'Gagal membaca daftar-kapal.json (HTTP ' + status + ').';
+        case 'file': return 'Game dibuka dari file di HP, jadi ' + file + ' tidak bisa dibaca. Buka game lewat link GitHub Pages.';
+        case 'offline': return 'HP sedang offline, ' + file + ' tidak bisa dibaca.';
+        case 'tidak_ada': return '' + file + ' belum ada di repo.';
+        case 'json': return '' + file + ' rusak: isinya bukan JSON yang valid.';
+        case 'format': return 'Format ' + file + ' tidak sesuai: harus ada kunci "desain" yang berisi daftar.';
+        case 'http': return 'Gagal membaca ' + file + ' (HTTP ' + status + ').';
         default: return '';
     }
 }
 
 // Nama otomatis: "Kapal" dengan nomor terkecil yang belum dipakai
-function namaOtomatis(list) {
+function namaOtomatis(list, awalan = 'Kapal') {
     const pakai = new Set(list.map(d => d.nama));
     let n = 1;
-    while (pakai.has('Kapal ' + n)) n++;
-    return 'Kapal ' + n;
+    while (pakai.has(awalan + ' ' + n)) n++;
+    return awalan + ' ' + n;
 }
 
 function unduhFile(namaFile, teks) {
@@ -1073,7 +1075,7 @@ function unduhFile(namaFile, teks) {
 }
 
 function salinTeks(teks) {
-    const berhasil = () => tampilPesan('Teks tersalin. Tempel menggantikan isi daftar-kapal.json', PESAN_MS, '#86efac');
+    const berhasil = () => tampilPesan('Teks tersalin. Tempel menggantikan isi berkas daftar yang sesuai', PESAN_MS, '#86efac');
     if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(teks).then(berhasil).catch(() => salinCadangan(teks, berhasil));
     } else {
@@ -1113,17 +1115,19 @@ function salinDesain() {
         return;
     }
     const inputNama = (prompt('Nama desain (kosongkan untuk nama otomatis):', '') || '').trim();
+    const berkas = temaId === 'stasiun' ? FILE_DAFTAR_STASIUN : FILE_DAFTAR;
+    const awalan = temaId === 'stasiun' ? 'Stasiun' : 'Kapal';
 
-    bacaDaftarRepo().then(h => {
+    bacaDaftarRepo(berkas).then(h => {
         // Galat yang membuat daftar tidak aman ditimpa: berhenti dan jelaskan
         if (h.kind === 'json' || h.kind === 'format' || h.kind === 'http') {
-            bukaInfo('Salin Desain', pesanDaftar(h.kind, h.status) + ' Desain tidak disalin supaya daftar lama tidak tertimpa.');
+            bukaInfo('Salin Desain', pesanDaftar(h.kind, h.status, berkas) + ' Desain tidak disalin supaya daftar lama tidak tertimpa.');
             return;
         }
 
         let list = [];
         let catatan = '';
-        let namaFile = FILE_DAFTAR;
+        let namaFile = berkas;
         let hanyaSatu = false;
 
         if (h.kind === 'ok') {
@@ -1131,15 +1135,15 @@ function salinDesain() {
             const dilewati = h.desain.length - list.length;
             if (dilewati > 0) catatan = dilewati + ' desain lama di daftar tidak valid dan tidak ikut disalin.';
         } else if (h.kind === 'tidak_ada') {
-            catatan = 'Daftar baru dibuat karena daftar-kapal.json belum ada.';
+            catatan = 'Daftar baru dibuat karena ' + berkas + ' belum ada.';
         } else {
             // offline atau game dibuka dari file: hanya desain ini yang bisa disalin
             hanyaSatu = true;
             namaFile = 'desain-baru.json';
-            catatan = pesanDaftar(h.kind) + ' Hanya desain ini yang disalin. Jangan unggah file ini sebagai daftar-kapal.json.';
+            catatan = pesanDaftar(h.kind, undefined, berkas) + ' Hanya desain ini yang disalin. Jangan unggah file ini sebagai ' + berkas + '.';
         }
 
-        const nama = inputNama || namaOtomatis(list);
+        const nama = inputNama || namaOtomatis(list, awalan);
         const desainBaru = bentukDesain(nama);
         const idx = list.findIndex(d => d.nama === nama);
         let info;
@@ -1158,7 +1162,7 @@ function salinDesain() {
         k.className = 'kolom';
         k.appendChild(paragraf(info));
         if (catatan) k.appendChild(paragraf(catatan));
-        k.appendChild(tombolModal(hanyaSatu ? 'Unduh desain-baru.json' : 'Unduh ' + FILE_DAFTAR, () => {
+        k.appendChild(tombolModal(hanyaSatu ? 'Unduh desain-baru.json' : 'Unduh ' + berkas, () => {
             tutupModal();
             unduhFile(namaFile, teks);
         }));
@@ -1376,30 +1380,30 @@ function bukaPilihDaftar(list, judul) {
     bukaModal(judul, k);
 }
 
-function fetchDaftar() {
-    return bacaDaftarRepo().then(h => {
+function fetchDaftar(file = FILE_DAFTAR) {
+    return bacaDaftarRepo(file).then(h => {
         if (h.kind === 'ok') {
             daftarDesain = h.desain.filter(d => !validasiDesain(d));
             daftarGalat = '';
         } else {
             daftarDesain = [];
-            daftarGalat = pesanDaftar(h.kind, h.status);
+            daftarGalat = pesanDaftar(h.kind, h.status, file);
         }
     });
 }
 
-function bukaDaftar() {
+function bukaDaftar(file = FILE_DAFTAR, judul = 'Daftar Kapal') {
     const k = document.createElement('div');
     k.className = 'kolom';
     k.appendChild(paragraf('Memuat daftar...'));
-    bukaModal('Daftar Kapal', k);
-    fetchDaftar().then(() => {
+    bukaModal(judul, k);
+    fetchDaftar(file).then(() => {
         if (daftarGalat) {
-            bukaInfo('Daftar Kapal', daftarGalat);
+            bukaInfo(judul, daftarGalat);
         } else if (daftarDesain.length === 0) {
-            bukaInfo('Daftar Kapal', 'Belum ada desain di ' + FILE_DAFTAR + '.');
+            bukaInfo(judul, 'Belum ada desain di ' + file + '.');
         } else {
-            bukaPilihDaftar(daftarDesain, 'Daftar Kapal');
+            bukaPilihDaftar(daftarDesain, judul);
         }
     });
 }
