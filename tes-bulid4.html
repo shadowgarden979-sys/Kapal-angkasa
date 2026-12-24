@@ -435,12 +435,75 @@ function selAbsolut(c) {
 // ==========================================
 // 5. OKUPASI DAN ATURAN
 // ==========================================
+// State sambungan (Langkah 2). hubIdx = indeks komponen yang tersambung ke bagian permanen.
+// Dibangun ulang penuh hanya kalau hubKotor (hapus, undo, impor, muat). Penempatan memperbaruinya secara lokal.
+let hubIdx = new Set(), hubKotor = true;
+let blokPenuhKotor = true;
+
 function bangunOcc() {
     versiComps++;
     occ = new Map();
     comps.forEach((c, idx) => {
         for (const [i, j] of selAbsolut(c)) occ.set(kunci(i, j), idx);
     });
+    hubKotor = true;
+    blokPenuhKotor = true;
+}
+
+function pastikanHub() {
+    if (!hubKotor) return;
+    hubIdx = terhubungSet(comps, occ);
+    hubKotor = false;
+}
+
+// Memeriksa setiap kandidat: apakah tersambung ke bagian yang sudah tersambung inti.
+// Kandidat dan komponen melayang yang bersentuhan sisi dianggap satu wilayah. Wilayah yang
+// menyentuh hubIdx membuat semua kandidat di dalamnya tersambung.
+// Mengembalikan terhubung[n] per kandidat, dan dijangkau = komponen melayang yang ikut tersambung.
+function analisisSambung(cands) {
+    const owner = new Map();   // kunci sel -> indeks kandidat
+    cands.forEach((c, n) => {
+        if (c.visual) return;
+        for (const [i, j] of selAbsolut(c)) owner.set(kunci(i, j), n);
+    });
+    const terhubung = new Array(cands.length).fill(false);
+    const sudahKand = new Array(cands.length).fill(false);
+    const sudahIdx = new Set();
+    const dijangkau = new Set();
+    for (let s = 0; s < cands.length; s++) {
+        if (cands[s].visual || sudahKand[s]) continue;
+        sudahKand[s] = true;
+        const wilayahKand = [s], wilayahIdx = [];
+        const q = [...selAbsolut(cands[s])];
+        let sentuhHub = false;
+        while (q.length) {
+            const [i, j] = q.pop();
+            for (const [di, dj] of DIR4) {
+                const k = kunci(i + di, j + dj);
+                if (owner.has(k)) {
+                    const m = owner.get(k);
+                    if (!sudahKand[m]) {
+                        sudahKand[m] = true;
+                        wilayahKand.push(m);
+                        for (const [x, y] of selAbsolut(cands[m])) q.push([x, y]);
+                    }
+                    continue;
+                }
+                if (!occ.has(k)) continue;
+                const idx = occ.get(k);
+                if (hubIdx.has(idx)) { sentuhHub = true; continue; }
+                if (sudahIdx.has(idx)) continue;
+                sudahIdx.add(idx);
+                wilayahIdx.push(idx);
+                for (const [x, y] of selAbsolut(comps[idx])) q.push([x, y]);
+            }
+        }
+        if (sentuhHub) {
+            for (const m of wilayahKand) terhubung[m] = true;
+            for (const idx of wilayahIdx) dijangkau.add(idx);
+        }
+    }
+    return { terhubung, dijangkau };
 }
 
 // Mencari komponen yang terhubung ke bagian permanen lewat sisi. Mengembalikan indeks yang terhubung.
@@ -472,28 +535,37 @@ function terhubungSet(list, occF) {
 // Mengecek kandidat komponen baru terhadap bangunan yang sudah ada.
 // Mengembalikan null kalau boleh, atau alasan penolakan.
 function validasiKandidat(cands) {
-    const full = comps.concat(cands);
-    const occF = new Map();
+    const candMap = new Map();
     let keluar = false, tabrak = false;
-    full.forEach((c, idx) => {
-        const baru = idx >= comps.length;
+    for (const c of cands) {
         for (const [i, j] of selAbsolut(c)) {
-            if (!dalam(i, j)) { if (baru) keluar = true; continue; }
+            if (!dalam(i, j)) { keluar = true; continue; }
             const k = kunci(i, j);
-            if (occF.has(k)) { if (baru) tabrak = true; continue; }
-            occF.set(k, idx);
+            if (occ.has(k) || candMap.has(k)) { tabrak = true; continue; }
+            candMap.set(k, true);
         }
-    });
+    }
     if (keluar) return 'di luar area';
     if (tabrak) return 'bertabrakan';
 
-    const hub = (T.hubung && !saatImpor) ? terhubungSet(full, occF) : null;
+    let sambung = null;
+    if (T.hubung && !saatImpor) {
+        pastikanHub();
+        sambung = analisisSambung(cands).terhubung;
+    }
+    // Peta gabungan untuk aturan: sel terisi ditambah sel kandidat (hanya has/get yang dipakai aturan)
+    const occGabung = {
+        has: k => occ.has(k) || candMap.has(k),
+        get: k => (candMap.has(k) ? -1 : occ.get(k))
+    };
+    let full = null;
     for (let n = 0; n < cands.length; n++) {
         const c = cands[n];
         const pre = n > 0 ? 'cermin: ' : '';
-        if (hub && !c.visual && !hub.has(full.indexOf(c))) return pre + 'menggantung';
+        if (sambung && !sambung[n] && !c.visual) return pre + 'menggantung';
         const aturan = T.aturan[c.id];
-        const r = aturan ? aturan(c, occF, full) : null;
+        if (aturan && !full) full = comps.concat(cands);
+        const r = aturan ? aturan(c, occGabung, full) : null;
         if (r) return pre + r;
     }
     return null;
@@ -688,15 +760,29 @@ function undo() {
     bangunOcc();
 }
 
-function taruhGrup(grup, tanpaSnap) {
-    if (validasiKandidat(grup)) return false;
+function taruhGrup(grup, tanpaSnap, sudahValid = false) {
+    if (!sudahValid && validasiKandidat(grup)) return false;
     if (!tanpaSnap) simpan();
     if (grup.length > 1) {
         const g = gidBaru();
         grup.forEach(c => { c.gid = g; });
     }
+    const awal = comps.length;
     comps.push(...grup);
-    bangunOcc();
+    // Peta pendudukan diperbarui hanya untuk komponen baru
+    for (let idx = awal; idx < comps.length; idx++) {
+        for (const [i, j] of selAbsolut(comps[idx])) occ.set(kunci(i, j), idx);
+    }
+    // Hub diperbarui lokal kalau valid. Kalau belum pernah dibangun, biarkan pastikanHub yang membangun
+    if (!hubKotor) {
+        const { terhubung, dijangkau } = analisisSambung(grup);
+        terhubung.forEach((t, n) => { if (t) hubIdx.add(awal + n); });
+        for (const idx of dijangkau) hubIdx.add(idx);
+    }
+    if (!blokPenuhKotor && blokIndex) {
+        for (let idx = awal; idx < comps.length; idx++) tambahKeIndexBlok(comps[idx], idx);
+    }
+    versiComps++;
     return true;
 }
 
@@ -712,7 +798,7 @@ function tempatDiSel(sel) {
     const grup = grupUntuk(alat, ox, oy, rot);
     if (validasiKandidat(grup)) return false;
     if (!sudahSnapTempat) { simpan(); sudahSnapTempat = true; }
-    const hasilTaruh = taruhGrup(grup, true);
+    const hasilTaruh = taruhGrup(grup, true, true);
     if (hasilTaruh && grup.dilewati && grup.dilewati.length) tampilPesan(grup.dilewati.join('; '), PESAN_MS, '#fde68a');
     return hasilTaruh;
 }
@@ -1579,31 +1665,34 @@ let blokIndex = null, blokVersi = -1, blokCache = new Map(), blokSkala = 0;
 
 function bangunIndexBlok() {
     blokIndex = new Map();
-    comps.forEach((c, idx) => {
-        const s = sh(c);
-        const i0 = Math.floor(c.ox / BLOK_SEL), i1 = Math.floor((c.ox + s.w - 1) / BLOK_SEL);
-        const j0 = Math.floor(c.oy / BLOK_SEL), j1 = Math.floor((c.oy + s.h - 1) / BLOK_SEL);
-        for (let bi = i0; bi <= i1; bi++) for (let bj = j0; bj <= j1; bj++) {
-            const k = kunci(bi, bj);
-            if (!blokIndex.has(k)) blokIndex.set(k, []);
-            blokIndex.get(k).push(idx);
-        }
-    });
-    blokVersi = versiComps;
-    blokSkala = kamera.skala;
     blokCache = new Map();
+    comps.forEach((c, idx) => tambahKeIndexBlok(c, idx));
+    blokPenuhKotor = false;
+}
+
+// Menambah satu komponen ke indeks blok. Blok yang terdampak dibangun ulang saat dibutuhkan.
+function tambahKeIndexBlok(c, idx) {
+    const s = sh(c);
+    const i0 = Math.floor(c.ox / BLOK_SEL), i1 = Math.floor((c.ox + s.w - 1) / BLOK_SEL);
+    const j0 = Math.floor(c.oy / BLOK_SEL), j1 = Math.floor((c.oy + s.h - 1) / BLOK_SEL);
+    for (let bi = i0; bi <= i1; bi++) for (let bj = j0; bj <= j1; bj++) {
+        const k = kunci(bi, bj);
+        if (!blokIndex.has(k)) blokIndex.set(k, []);
+        blokIndex.get(k).push(idx);
+        blokCache.delete(k);
+    }
 }
 
 function pastikanBlok() {
-    if (blokVersi !== versiComps) bangunIndexBlok();
-    else if (blokSkala !== kamera.skala) { blokCache = new Map(); blokSkala = kamera.skala; }
+    if (blokPenuhKotor || !blokIndex) bangunIndexBlok();
 }
 
-// Menggambar satu blok ke kanvas tersendiri, dengan skala layar saat ini
+// Menggambar satu blok ke kanvas tersendiri pada SKALA_BLOK
+// Cache blok selalu dibuat pada skala tetap, supaya zoom tidak membangun ulang cache
+const SKALA_BLOK = 2;
 function bangunBlok(bi, bj, daftar) {
     const L = BLOK_SEL * C;
-    const S = Math.max(1, Math.round(L * kamera.skala));
-    const sk = S / L;
+    const S = L * SKALA_BLOK;
     const kan = document.createElement('canvas');
     kan.width = S; kan.height = S;
     const g = kan.getContext('2d');
@@ -1612,10 +1701,10 @@ function bangunBlok(bi, bj, daftar) {
     for (const idx of daftar) {
         const c = comps[idx];
         const s = sh(c);
-        const x = Math.round((c.ox - ox0) * C * sk);
-        const y = Math.round((c.oy - oy0) * C * sk);
-        const x1 = Math.round((c.ox - ox0 + s.w) * C * sk);
-        const y1 = Math.round((c.oy - oy0 + s.h) * C * sk);
+        const x = Math.round((c.ox - ox0) * C * SKALA_BLOK);
+        const y = Math.round((c.oy - oy0) * C * SKALA_BLOK);
+        const x1 = Math.round((c.ox - ox0 + s.w) * C * SKALA_BLOK);
+        const y1 = Math.round((c.oy - oy0 + s.h) * C * SKALA_BLOK);
         g.drawImage(s.canvas, x, y, x1 - x, y1 - y);
     }
     return kan;
@@ -1625,7 +1714,6 @@ function gambarComps() {
     if (!CHUNK_AKTIF) { for (const c of comps) gambarComp(c, 1); return; }
     pastikanBlok();
     const L = BLOK_SEL * C;
-    const S = Math.max(1, Math.round(L * kamera.skala));
     const iA = Math.floor(dariSX(0) / L), iB = Math.floor(dariSX(W) / L);
     const jA = Math.floor(dariSY(0) / L), jB = Math.floor(dariSY(H) / L);
     for (let bi = iA; bi <= iB; bi++) for (let bj = jA; bj <= jB; bj++) {
@@ -1637,7 +1725,10 @@ function gambarComps() {
             blokCache.set(k, kan);
         }
         if (!kan) continue;
-        ctx.drawImage(kan, Math.round(toSX(bi * L)), Math.round(toSY(bj * L)), S, S);
+        // Tepi blok dibulatkan dari dua titik supaya blok bersebelahan tidak menyisakan celah
+        const x0 = Math.round(toSX(bi * L)), x1 = Math.round(toSX((bi + 1) * L));
+        const y0 = Math.round(toSY(bj * L)), y1 = Math.round(toSY((bj + 1) * L));
+        ctx.drawImage(kan, x0, y0, x1 - x0, y1 - y0);
     }
 }
 
