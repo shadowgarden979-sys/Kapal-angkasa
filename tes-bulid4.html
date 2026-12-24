@@ -75,7 +75,7 @@ const TEMA = {
     stasiun: {
         nama: 'Stasiun',
         area: 500,
-        hubung: false,   // stasiun boleh punya bagian yang tidak terhubung
+        hubung: true,
         file: {
             inti: 'intistasiun-128x128px.png',
             sel1: 'sel1-16x64px.png',
@@ -210,6 +210,11 @@ let kursor = null;
 let terakhirSel = null;
 let sudahSnap = false;
 let sudahSnapTempat = false; // satu langkah undo per seretan penempatan
+let saatImpor = false;       // true selama impor: pemeriksaan sambung dilewati
+let versiComps = 0;          // naik setiap bangunOcc, dipakai untuk cache bayangan
+let cacheGhost = null;       // hasil bayangan terakhir
+let cobaSeret = new Set();   // sel yang sudah dicoba dalam satu seretan
+let gridCache = null, gridKunci = '';
 let seretMode = 'tempat';    // 'tempat' | 'geser': seret dengan alat menempatkan atau menggeser kamera
 let pinch = null;
 let siapAset = false;
@@ -429,6 +434,7 @@ function selAbsolut(c) {
 // 5. OKUPASI DAN ATURAN
 // ==========================================
 function bangunOcc() {
+    versiComps++;
     occ = new Map();
     comps.forEach((c, idx) => {
         for (const [i, j] of selAbsolut(c)) occ.set(kunci(i, j), idx);
@@ -479,7 +485,7 @@ function validasiKandidat(cands) {
     if (keluar) return 'di luar area';
     if (tabrak) return 'bertabrakan';
 
-    const hub = T.hubung ? terhubungSet(full, occF) : null;
+    const hub = (T.hubung && !saatImpor) ? terhubungSet(full, occF) : null;
     for (let n = 0; n < cands.length; n++) {
         const c = cands[n];
         const pre = n > 0 ? 'cermin: ' : '';
@@ -492,8 +498,20 @@ function validasiKandidat(cands) {
 }
 
 // Cek daftar sisa setelah penghapusan. Semua bagian harus tetap terhubung dan aturan tetap berlaku.
-function cekSisaValid(sisa) {
-    if (!T.hubung) return true;
+// Bagian yang tersambung ke inti di daftar tertentu (sebagai himpunan objek)
+function terhubungObjek(list) {
+    const occF = new Map();
+    list.forEach((c, idx) => { for (const [i, j] of selAbsolut(c)) occF.set(kunci(i, j), idx); });
+    const hub = terhubungSet(list, occF);
+    return new Set([...hub].map(idx => list[idx]));
+}
+
+// Hapus hanya ditolak kalau bagian yang tadinya tersambung ke inti jadi terlepas.
+// Bagian yang sudah melayang sebelumnya (mis. dari impor) tidak menghalangi hapus lain.
+// impor = true melewati pemeriksaan sambung (dipakai saat memuat daftar).
+function cekSisaValid(sisa, impor = false) {
+    const cekSambung = T.hubung && !impor && !saatImpor;
+    const tersambungSebelum = cekSambung ? terhubungObjek(comps) : null;
     const occS = new Map();
     sisa.forEach((c, idx) => {
         for (const [i, j] of selAbsolut(c)) occS.set(kunci(i, j), idx);
@@ -502,7 +520,7 @@ function cekSisaValid(sisa) {
     for (let n = 0; n < sisa.length; n++) {
         const c = sisa[n];
         if (c.permanen || c.visual) continue;
-        if (!hub.has(n)) return false;
+        if (cekSambung && tersambungSebelum.has(c) && !hub.has(n)) return false;
         const aturan = T.aturan[c.id];
         if (aturan && aturan(c, occS, sisa)) return false;
     }
@@ -684,6 +702,9 @@ function taruhGrup(grup, tanpaSnap) {
 // putus dari inti) dilewati diam-diam. Snapshot undo dibuat sekali per seretan.
 function tempatDiSel(sel) {
     if (!alat || alat === 'hapus') return false;
+    const kunciSel = kunci(sel.i, sel.j);
+    if (cobaSeret.has(kunciSel)) return false;
+    cobaSeret.add(kunciSel);
     const rot = rotUntuk(alat);
     const { ox, oy } = anchor(alat, sel, rot);
     const grup = grupUntuk(alat, ox, oy, rot);
@@ -759,9 +780,14 @@ function anchor(id, pos, rot) {
 
 function statusGhost() {
     if (aksi !== 'tempat' || !alat || !kursor) return null;
-    const { ox, oy } = anchor(alat, kursor, rotUntuk(alat));
-    const grup = grupUntuk(alat, ox, oy, rotUntuk(alat));
-    return { grup, alasan: validasiKandidat(grup), dilewati: grup.dilewati || [] };
+    const rot = rotUntuk(alat);
+    const kunciCache = [alat, rot, kursor.i, kursor.j, cerminOn, cermin4On, versiComps].join('|');
+    if (cacheGhost && cacheGhost.kunci === kunciCache) return cacheGhost.nilai;
+    const { ox, oy } = anchor(alat, kursor, rot);
+    const grup = grupUntuk(alat, ox, oy, rot);
+    const nilai = { grup, alasan: validasiKandidat(grup), dilewati: grup.dilewati || [] };
+    cacheGhost = { kunci: kunciCache, nilai };
+    return nilai;
 }
 
 // Komponen permanen dipasang di tengah bingkai, dengan posisi relatif bagiannya
@@ -1265,7 +1291,7 @@ function sepenuhnyaValid(list) {
             seen.add(k);
         }
     }
-    return cekSisaValid(list);
+    return cekSisaValid(list, true);
 }
 
 function pesanHasilImpor(masuk, lewat) {
@@ -1276,6 +1302,10 @@ function pesanHasilImpor(masuk, lewat) {
 // Mengisi kanvas dari desain. Semua bagian dicoba masuk bersama dulu, supaya bentuk besar
 // yang tersambung lewat sel 1x1 tidak dianggap menggantung. Kalau gagal, dicoba satu per satu.
 function tempatkanDesain(d) {
+    saatImpor = true;
+    try { return tempatkanDesainInti(d); } finally { saatImpor = false; }
+}
+function tempatkanDesainInti(d) {
     const v1 = d.versi === 1;
     const hasilParse = (v1 ? (d.komponen || []) : (d.bentuk || [])).map(e => normalBentuk(e, v1));
     const bentukSemua = hasilParse.filter(Boolean);
@@ -1531,27 +1561,40 @@ function gambarComp(c, alpha) {
     gambarShape(sh(c), c.ox, c.oy, alpha);
 }
 
-function gambarKisi() {
+function gambarKisi(g = ctx) {
     const sel = C * kamera.skala;
     if (sel < 4) return;
     const iK = Math.max(0, Math.floor(dariSX(0) / C));
     const iA = Math.min(AREA, Math.ceil(dariSX(W) / C));
     const jA = Math.max(0, Math.floor(dariSY(0) / C));
     const jB = Math.min(AREA, Math.ceil(dariSY(H) / C));
-    ctx.save();
-    ctx.strokeStyle = 'rgba(120,130,160,0.12)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
+    g.save();
+    g.strokeStyle = 'rgba(120,130,160,0.12)';
+    g.lineWidth = 1;
+    g.beginPath();
     for (let i = iK; i <= iA; i++) {
         const x = Math.round(toSX(i * C)) + 0.5;
-        ctx.moveTo(x, 0); ctx.lineTo(x, H);
+        g.moveTo(x, 0); g.lineTo(x, H);
     }
     for (let j = jA; j <= jB; j++) {
         const y = Math.round(toSY(j * C)) + 0.5;
-        ctx.moveTo(0, y); ctx.lineTo(W, y);
+        g.moveTo(0, y); g.lineTo(W, y);
     }
-    ctx.stroke();
-    ctx.restore();
+    g.stroke();
+    g.restore();
+}
+
+// Kisi disimpan di kanvas terpisah dan hanya digambar ulang kalau kamera atau ukuran berubah
+function tampilKisi() {
+    const kunciKisi = [kamera.x, kamera.y, kamera.skala, W, H].join('|');
+    if (!gridCache || gridCache.width !== kanvas.width || gridCache.height !== kanvas.height || gridKunci !== kunciKisi) {
+        gridCache = document.createElement('canvas');
+        gridCache.width = kanvas.width;
+        gridCache.height = kanvas.height;
+        gambarKisi(gridCache.getContext('2d'));
+        gridKunci = kunciKisi;
+    }
+    ctx.drawImage(gridCache, 0, 0);
 }
 
 function gambarBatas() {
@@ -1691,7 +1734,7 @@ function gambar(now) {
         const k = kotakLayar(0, 0, AREA, AREA);
         ctx.fillStyle = 'rgba(15,18,28,0.9)';
         ctx.fillRect(k.x, k.y, k.w, k.h);
-        if (gridOn) gambarKisi();
+        if (gridOn) tampilKisi();
     }
     for (const c of comps) gambarComp(c, 1);
     if (mode === 'bangun') {
@@ -1753,6 +1796,7 @@ kanvas.addEventListener('pointerdown', e => {
         aksi = 'tempat';
         holoSampai = 0;
         sudahSnapTempat = false;
+        cobaSeret = new Set();
         terakhirSel = kursor;
         tempatDiSel(kursor);
     } else {
