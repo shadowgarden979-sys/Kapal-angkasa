@@ -41,6 +41,7 @@ textarea{width:100%;font:12px monospace;background:#000;color:#fde68a;border:2px
     <button id="btn-cermin">Cermin: Off</button>
     <button id="btn-cermin4">Cermin 4 Arah: Off</button>
     <button id="btn-seret">Seret: Tempat</button>
+    <button id="btn-ukur">Panel Ukur: On</button>
 </div>
 <div id="zoom"></div>
 <div id="bilah"></div>
@@ -185,6 +186,7 @@ const btnGrid = document.getElementById('btn-grid');
 const btnCermin = document.getElementById('btn-cermin');
 const btnSeret = document.getElementById('btn-seret');
 const btnCermin4 = document.getElementById('btn-cermin4');
+const btnUkur = document.getElementById('btn-ukur');
 const modal = document.getElementById('modal');
 const modalJudul = document.getElementById('modal-judul');
 const modalIsi = document.getElementById('modal-isi');
@@ -871,6 +873,8 @@ function segarkanOpsi() {
     btnCermin4.classList.toggle('aktif', cermin4On);
     btnSeret.textContent = 'Seret: ' + (seretMode === 'tempat' ? 'Tempat' : 'Geser');
     btnSeret.classList.toggle('aktif', seretMode === 'geser');
+    btnUkur.textContent = 'Panel Ukur: ' + (ukurTampilOn ? 'On' : 'Off');
+    btnUkur.classList.toggle('aktif', ukurTampilOn);
 }
 
 function keBangun() {
@@ -1540,6 +1544,7 @@ tombolSalin.addEventListener('click', salinDesain);
 btnGrid.addEventListener('click', () => { gridOn = !gridOn; segarkanOpsi(); });
 btnCermin.addEventListener('click', () => { cerminOn = !cerminOn; segarkanOpsi(); });
 btnCermin4.addEventListener('click', () => { cermin4On = !cermin4On; segarkanOpsi(); });
+btnUkur.addEventListener('click', () => { ukurTampilOn = !ukurTampilOn; segarkanOpsi(); });
 btnSeret.addEventListener('click', () => {
     seretMode = seretMode === 'tempat' ? 'geser' : 'tempat';
     aksi = null;
@@ -1682,6 +1687,7 @@ function gambarHUD() {
     for (const t of baris) lebar = Math.max(lebar, ctx.measureText(t).width);
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     ctx.fillRect(6, 6, lebar + 12, baris.length * 17 + 8);
+    hudBawah = 6 + baris.length * 17 + 8;
     ctx.fillStyle = '#fde68a';
     baris.forEach((t, k) => ctx.fillText(t, 12, 10 + k * 17));
     ctx.restore();
@@ -1772,6 +1778,8 @@ const UKUR_NAMA = ['gambarComp', 'tampilKisi', 'gambarGhost', 'gambarHologram', 
     'statusGhost', 'validasiKandidat', 'bangunOcc', 'terhubungSet', 'aturanPendorong',
     'aturanSelMiring', 'cekSisaValid', 'tempatDiSel', 'hapusDi', 'buatGrup'];
 let ukurData = {}, ukurFrame = { n: 0, total: 0, maks: 0 }, ukurTampil = null, ukurMulai = 0;
+let ukurTampilOn = true;   // tombol Panel Ukur
+let hudBawah = 6;          // tepi bawah panel HUD, diisi oleh gambarHUD
 
 function catatUkur(nama, d) {
     const e = ukurData[nama] || (ukurData[nama] = { n: 0, total: 0, maks: 0 });
@@ -1795,18 +1803,22 @@ function catatFrame(d) {
     ukurFrame.n++; ukurFrame.total += d; if (d > ukurFrame.maks) ukurFrame.maks = d;
 }
 
+// Panel ditempatkan tepat di bawah panel HUD (kiri atas)
 function gambarOverlayUkur() {
-    if (!ukurTampil) return;
+    if (!ukurTampil || !ukurTampilOn) return;
+    const y0 = (mode === 'bangun' ? hudBawah : 6) + 6;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.font = '10px monospace';
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'bottom';
-    const lh = 12, n = ukurTampil.length, y0 = H - 6;
+    ctx.textBaseline = 'top';
+    const lh = 12, n = ukurTampil.length;
+    let lebar = 0;
+    for (const t of ukurTampil) lebar = Math.max(lebar, ctx.measureText(t).width);
     ctx.fillStyle = 'rgba(0,0,0,0.72)';
-    ctx.fillRect(4, y0 - lh * n - 2, Math.min(W - 8, 440), lh * n + 6);
+    ctx.fillRect(6, y0, Math.min(lebar + 12, W - 12), lh * n + 8);
     ctx.fillStyle = '#a7f3d0';
-    ukurTampil.forEach((t, k) => ctx.fillText(t, 8, y0 - lh * (n - 1 - k)));
+    ukurTampil.forEach((t, k) => ctx.fillText(t, 12, y0 + 4 + lh * k));
     ctx.restore();
 }
 
