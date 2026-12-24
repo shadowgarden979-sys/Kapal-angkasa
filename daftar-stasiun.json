@@ -1,2750 +1,398 @@
 {
   "versi": 1,
   "desain": [
-    {
-      "versi": 2,
-      "tema": "stasiun",
-      "nama": "Stasiun 1",
-      "area": 500,
-      "bentuk": [
-        {
-          "id": "sel6",
-          "x": 254,
-          "y": 252,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel6",
-          "x": 254,
-          "y": 246,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel6",
-          "x": 252,
-          "y": 244,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel6",
-          "x": 252,
-          "y": 254,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 256,
-          "y": 248,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 256,
-          "y": 250,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 258,
-          "y": 248,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 258,
-          "y": 250,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel4",
-          "x": 254,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel4",
-          "x": 254,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel4",
-          "x": 250,
-          "y": 244,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel4",
-          "x": 250,
-          "y": 254,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 256,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 258,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 242,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 240,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 260,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 262,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 264,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 260,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 262,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 264,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 260,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 262,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 264,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 238,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 236,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 234,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 256,
-          "y": 252,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 252,
-          "y": 256,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel13",
-          "x": 254,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel13",
-          "x": 254,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 256,
-          "y": 244,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 252,
-          "y": 242,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 252,
-          "y": 258,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 238,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 258,
-          "y": 246,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 246,
-          "y": 238,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 266,
-          "y": 250,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 266,
-          "y": 248,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 268,
-          "y": 250,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 268,
-          "y": 248,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 248,
-          "y": 266,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 248,
-          "y": 268,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 254,
-          "y": 266,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 266,
-          "y": 254,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 258,
-          "y": 266,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 258,
-          "y": 264,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 266,
-          "y": 258,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 264,
-          "y": 258,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 262,
-          "y": 264,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 264,
-          "y": 262,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 254,
-          "y": 268,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 268,
-          "y": 254,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 262,
-          "y": 262,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 268,
-          "y": 252,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 268,
-          "y": 246,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 252,
-          "y": 268,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 268,
-          "y": 242,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 266,
-          "y": 242,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 232,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 252,
-          "y": 230,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 230,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 254,
-          "y": 230,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 254,
-          "y": 232,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 258,
-          "y": 232,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 258,
-          "y": 234,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 266,
-          "y": 238,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 264,
-          "y": 238,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 264,
-          "y": 236,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 262,
-          "y": 234,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 262,
-          "y": 236,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 270,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 272,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 274,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 276,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 270,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 272,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 274,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 276,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 278,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 280,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 282,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 284,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 278,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 280,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 282,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 284,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 270,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 272,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 274,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 276,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 278,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 280,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 282,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 284,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 286,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 228,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 226,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 224,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 222,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 220,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 218,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 216,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 214,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 212,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 210,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 208,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 206,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 204,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 266,
-          "y": 246,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 270,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 270,
-          "y": 252,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 266,
-          "y": 252,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 262,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 262,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 252,
-          "y": 270,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 252,
-          "y": 266,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 252,
-          "y": 262,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 252,
-          "y": 234,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 252,
-          "y": 232,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 246,
-          "y": 228,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 272,
-          "y": 246,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 272,
-          "y": 252,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 276,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 276,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 252,
-          "y": 272,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 252,
-          "y": 276,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 242,
-          "y": 276,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 276,
-          "y": 242,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 276,
-          "y": 254,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 278,
-          "y": 240,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 278,
-          "y": 242,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 282,
-          "y": 240,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 256,
-          "y": 278,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 258,
-          "y": 278,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 258,
-          "y": 282,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 278,
-          "y": 256,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 278,
-          "y": 258,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 282,
-          "y": 258,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 260,
-          "y": 280,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 264,
-          "y": 278,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 268,
-          "y": 276,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 280,
-          "y": 260,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 278,
-          "y": 264,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 276,
-          "y": 268,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 274,
-          "y": 272,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 272,
-          "y": 274,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 246,
-          "y": 224,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 252,
-          "y": 222,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 254,
-          "y": 222,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 256,
-          "y": 220,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 240,
-          "y": 218,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 258,
-          "y": 216,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 260,
-          "y": 216,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 260,
-          "y": 218,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 264,
-          "y": 218,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 264,
-          "y": 220,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 268,
-          "y": 220,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 268,
-          "y": 222,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 282,
-          "y": 236,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 280,
-          "y": 236,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 280,
-          "y": 232,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 278,
-          "y": 232,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 278,
-          "y": 228,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 276,
-          "y": 228,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 276,
-          "y": 226,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 272,
-          "y": 222,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 272,
-          "y": 224,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 274,
-          "y": 226,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri18",
-          "x": 274,
-          "y": 224,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 286,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 288,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 290,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 292,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 294,
-          "y": 248,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 286,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 288,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 290,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 292,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 294,
-          "y": 250,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 288,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 290,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 292,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel5",
-          "x": 250,
-          "y": 294,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 252,
-          "y": 294,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 254,
-          "y": 294,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 240,
-          "y": 290,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 256,
-          "y": 292,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 258,
-          "y": 288,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 258,
-          "y": 284,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 258,
-          "y": 286,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 290,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 288,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 286,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 284,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 282,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 280,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 292,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 290,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 288,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 286,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 284,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 282,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 280,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 278,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 278,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 280,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 282,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 284,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 286,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 290,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 288,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 292,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 220,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 218,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 216,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 214,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 212,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 210,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 220,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 218,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 216,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 214,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 212,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 210,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 218,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 216,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 214,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 212,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 210,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 258,
-          "y": 214,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 258,
-          "y": 212,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 208,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 208,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 256,
-          "y": 208,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 254,
-          "y": 206,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 252,
-          "y": 206,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 288,
-          "y": 258,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 288,
-          "y": 240,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 290,
-          "y": 258,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 290,
-          "y": 240,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 292,
-          "y": 256,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 292,
-          "y": 242,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 294,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 294,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 294,
-          "y": 242,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 294,
-          "y": 254,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 256,
-          "y": 206,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 252,
-          "y": 204,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 242,
-          "y": 204,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 258,
-          "y": 210,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 258,
-          "y": 206,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 260,
-          "y": 284,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 260,
-          "y": 286,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 262,
-          "y": 282,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 262,
-          "y": 284,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 262,
-          "y": 286,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 264,
-          "y": 282,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 264,
-          "y": 284,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 264,
-          "y": 286,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 266,
-          "y": 280,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 266,
-          "y": 282,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 266,
-          "y": 284,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 266,
-          "y": 286,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 268,
-          "y": 280,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 268,
-          "y": 282,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 268,
-          "y": 284,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 268,
-          "y": 286,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 278,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 290,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 278,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 290,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 256,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 256,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 256,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 256,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 256,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 290,
-          "y": 256,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 292,
-          "y": 252,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 292,
-          "y": 254,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 292,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 290,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 278,
-          "y": 246,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 292,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 290,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 278,
-          "y": 244,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 290,
-          "y": 242,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 242,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 242,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 242,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 242,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 240,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 240,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 242,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 258,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 258,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 260,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 260,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 262,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 262,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 262,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 264,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 264,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 264,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 266,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 266,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 268,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 270,
-          "y": 278,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 270,
-          "y": 280,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 270,
-          "y": 282,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 272,
-          "y": 278,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 274,
-          "y": 276,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 278,
-          "y": 270,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 278,
-          "y": 272,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 268,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 270,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 284,
-          "y": 268,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 272,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 276,
-          "y": 274,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 270,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 266,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 254,
-          "y": 273,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 262,
-          "y": 288,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 264,
-          "y": 288,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 262,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 264,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 260,
-          "y": 290,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 260,
-          "y": 282,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 264,
-          "y": 280,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 268,
-          "y": 278,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 272,
-          "y": 276,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 282,
-          "y": 260,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 280,
-          "y": 264,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 278,
-          "y": 268,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 276,
-          "y": 272,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 260,
-          "y": 288,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 288,
-          "y": 260,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 264,
-          "y": 290,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 266,
-          "y": 290,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 266,
-          "y": 288,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 268,
-          "y": 288,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 270,
-          "y": 286,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 270,
-          "y": 284,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 272,
-          "y": 284,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 272,
-          "y": 282,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 272,
-          "y": 280,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 274,
-          "y": 280,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 274,
-          "y": 282,
-          "rot": 3,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 276,
-          "y": 280,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 274,
-          "y": 278,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 288,
-          "y": 266,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 266,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 286,
-          "y": 268,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 278,
-          "y": 274,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 280,
-          "y": 274,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 282,
-          "y": 272,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 290,
-          "y": 260,
-          "rot": 0,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 290,
-          "y": 264,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 288,
-          "y": 268,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 284,
-          "y": 270,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel8",
-          "x": 282,
-          "y": 274,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 290,
-          "y": 266,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 286,
-          "y": 270,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan19",
-          "x": 284,
-          "y": 272,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkiri19",
-          "x": 280,
-          "y": 276,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 276,
-          "y": 278,
-          "rot": 2,
-          "cermin": true
-        },
-        {
-          "id": "sel12",
-          "x": 278,
-          "y": 276,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel15",
-          "x": 276,
-          "y": 276,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "sel15",
-          "x": 274,
-          "y": 274,
-          "rot": 1,
-          "cermin": true
-        },
-        {
-          "id": "selmiringkanan18",
-          "x": 278,
-          "y": 278,
-          "rot": 2,
-          "cermin": true
-        }
-      ]
-    }
+    {"versi":2,"tema":"stasiun","nama":"Stasiun 1","area":500,"bentuk":[
+      {"id":"sel6","x":254,"y":252,"rot":2,"cermin":true},
+      {"id":"sel6","x":254,"y":246,"rot":2,"cermin":true},
+      {"id":"sel6","x":252,"y":244,"rot":3,"cermin":true},
+      {"id":"sel6","x":252,"y":254,"rot":3,"cermin":true},
+      {"id":"sel5","x":256,"y":248,"rot":3,"cermin":true},
+      {"id":"sel5","x":256,"y":250,"rot":3,"cermin":true},
+      {"id":"sel5","x":258,"y":248,"rot":3,"cermin":true},
+      {"id":"sel5","x":258,"y":250,"rot":3,"cermin":true},
+      {"id":"sel4","x":254,"y":248,"rot":1,"cermin":true},
+      {"id":"sel4","x":254,"y":250,"rot":1,"cermin":true},
+      {"id":"sel4","x":250,"y":244,"rot":2,"cermin":true},
+      {"id":"sel4","x":250,"y":254,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":256,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":258,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":242,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":240,"rot":2,"cermin":true},
+      {"id":"sel5","x":260,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":262,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":264,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":260,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":262,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":264,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":250,"y":260,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":262,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":264,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":238,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":236,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":234,"rot":2,"cermin":true},
+      {"id":"selmiringkanan19","x":256,"y":252,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":252,"y":256,"rot":1,"cermin":true},
+      {"id":"sel13","x":254,"y":254,"rot":1,"cermin":true},
+      {"id":"sel13","x":254,"y":244,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":256,"y":244,"rot":0,"cermin":true},
+      {"id":"selmiringkanan19","x":252,"y":242,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":252,"y":258,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":238,"y":252,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":258,"y":246,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":246,"y":238,"rot":2,"cermin":true},
+      {"id":"sel5","x":266,"y":250,"rot":3,"cermin":true},
+      {"id":"sel5","x":266,"y":248,"rot":3,"cermin":true},
+      {"id":"sel5","x":268,"y":250,"rot":3,"cermin":true},
+      {"id":"sel5","x":268,"y":248,"rot":3,"cermin":true},
+      {"id":"sel5","x":248,"y":266,"rot":2,"cermin":true},
+      {"id":"sel5","x":248,"y":268,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":254,"y":266,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":266,"y":254,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":258,"y":266,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":258,"y":264,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":266,"y":258,"rot":2,"cermin":true},
+      {"id":"selmiringkanan19","x":264,"y":258,"rot":0,"cermin":true},
+      {"id":"selmiringkanan18","x":262,"y":264,"rot":2,"cermin":true},
+      {"id":"selmiringkanan18","x":264,"y":262,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":254,"y":268,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":268,"y":254,"rot":2,"cermin":true},
+      {"id":"selmiringkiri18","x":262,"y":262,"rot":3,"cermin":true},
+      {"id":"sel8","x":268,"y":252,"rot":3,"cermin":true},
+      {"id":"sel8","x":268,"y":246,"rot":3,"cermin":true},
+      {"id":"sel8","x":252,"y":268,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":268,"y":242,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":266,"y":242,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":232,"rot":0,"cermin":true},
+      {"id":"sel8","x":252,"y":230,"rot":0,"cermin":true},
+      {"id":"sel5","x":250,"y":230,"rot":0,"cermin":true},
+      {"id":"selmiringkanan19","x":254,"y":230,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":254,"y":232,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":258,"y":232,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":258,"y":234,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":266,"y":238,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":264,"y":238,"rot":2,"cermin":true},
+      {"id":"selmiringkiri18","x":264,"y":236,"rot":0,"cermin":true},
+      {"id":"selmiringkiri18","x":262,"y":234,"rot":0,"cermin":true},
+      {"id":"selmiringkiri18","x":262,"y":236,"rot":2,"cermin":true},
+      {"id":"sel5","x":270,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":272,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":274,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":276,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":270,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":272,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":274,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":276,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":278,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":280,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":282,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":284,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":278,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":280,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":282,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":284,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":250,"y":270,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":272,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":274,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":276,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":278,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":280,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":282,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":284,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":286,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":228,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":226,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":224,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":222,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":220,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":218,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":216,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":214,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":212,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":210,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":208,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":206,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":204,"rot":2,"cermin":true},
+      {"id":"selmiringkanan18","x":266,"y":246,"rot":0,"cermin":true},
+      {"id":"selmiringkanan18","x":270,"y":246,"rot":1,"cermin":true},
+      {"id":"selmiringkanan18","x":270,"y":252,"rot":2,"cermin":true},
+      {"id":"selmiringkanan18","x":266,"y":252,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":262,"y":252,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":262,"y":246,"rot":1,"cermin":true},
+      {"id":"selmiringkanan18","x":252,"y":270,"rot":2,"cermin":true},
+      {"id":"selmiringkanan18","x":252,"y":266,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":252,"y":262,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":252,"y":234,"rot":0,"cermin":true},
+      {"id":"selmiringkanan18","x":252,"y":232,"rot":2,"cermin":true},
+      {"id":"selmiringkanan18","x":246,"y":228,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":272,"y":246,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":272,"y":252,"rot":3,"cermin":true},
+      {"id":"sel8","x":276,"y":246,"rot":1,"cermin":true},
+      {"id":"sel8","x":276,"y":252,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":252,"y":272,"rot":0,"cermin":true},
+      {"id":"sel8","x":252,"y":276,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":242,"y":276,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":276,"y":242,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":276,"y":254,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":278,"y":240,"rot":3,"cermin":true},
+      {"id":"sel8","x":278,"y":242,"rot":3,"cermin":true},
+      {"id":"sel8","x":282,"y":240,"rot":3,"cermin":true},
+      {"id":"sel8","x":256,"y":278,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":258,"y":278,"rot":0,"cermin":true},
+      {"id":"sel8","x":258,"y":282,"rot":0,"cermin":true},
+      {"id":"sel8","x":278,"y":256,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":278,"y":258,"rot":3,"cermin":true},
+      {"id":"sel8","x":282,"y":258,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":260,"y":280,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":264,"y":278,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":268,"y":276,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":280,"y":260,"rot":0,"cermin":true},
+      {"id":"selmiringkanan19","x":278,"y":264,"rot":0,"cermin":true},
+      {"id":"selmiringkanan19","x":276,"y":268,"rot":0,"cermin":true},
+      {"id":"selmiringkanan18","x":274,"y":272,"rot":0,"cermin":true},
+      {"id":"selmiringkanan18","x":272,"y":274,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":246,"y":224,"rot":2,"cermin":true},
+      {"id":"sel8","x":252,"y":222,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":254,"y":222,"rot":1,"cermin":true},
+      {"id":"sel8","x":256,"y":220,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":240,"y":218,"rot":2,"cermin":true},
+      {"id":"sel8","x":258,"y":216,"rot":0,"cermin":true},
+      {"id":"selmiringkanan19","x":260,"y":216,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":260,"y":218,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":264,"y":218,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":264,"y":220,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":268,"y":220,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":268,"y":222,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":282,"y":236,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":280,"y":236,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":280,"y":232,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":278,"y":232,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":278,"y":228,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":276,"y":228,"rot":2,"cermin":true},
+      {"id":"selmiringkiri18","x":276,"y":226,"rot":0,"cermin":true},
+      {"id":"selmiringkiri18","x":272,"y":222,"rot":0,"cermin":true},
+      {"id":"selmiringkiri18","x":272,"y":224,"rot":2,"cermin":true},
+      {"id":"selmiringkiri18","x":274,"y":226,"rot":2,"cermin":true},
+      {"id":"selmiringkiri18","x":274,"y":224,"rot":0,"cermin":true},
+      {"id":"sel5","x":286,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":288,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":290,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":292,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":294,"y":248,"rot":1,"cermin":true},
+      {"id":"sel5","x":286,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":288,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":290,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":292,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":294,"y":250,"rot":1,"cermin":true},
+      {"id":"sel5","x":250,"y":288,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":290,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":292,"rot":2,"cermin":true},
+      {"id":"sel5","x":250,"y":294,"rot":2,"cermin":true},
+      {"id":"sel8","x":252,"y":294,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":254,"y":294,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":240,"y":290,"rot":2,"cermin":true},
+      {"id":"sel8","x":256,"y":292,"rot":2,"cermin":true},
+      {"id":"sel8","x":258,"y":288,"rot":2,"cermin":true},
+      {"id":"sel12","x":258,"y":284,"rot":2,"cermin":true},
+      {"id":"sel12","x":258,"y":286,"rot":2,"cermin":true},
+      {"id":"sel12","x":256,"y":290,"rot":2,"cermin":true},
+      {"id":"sel12","x":256,"y":288,"rot":2,"cermin":true},
+      {"id":"sel12","x":256,"y":286,"rot":2,"cermin":true},
+      {"id":"sel12","x":256,"y":284,"rot":2,"cermin":true},
+      {"id":"sel12","x":256,"y":282,"rot":2,"cermin":true},
+      {"id":"sel12","x":256,"y":280,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":292,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":290,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":288,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":286,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":284,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":282,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":280,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":278,"rot":2,"cermin":true},
+      {"id":"sel12","x":252,"y":278,"rot":2,"cermin":true},
+      {"id":"sel12","x":252,"y":280,"rot":2,"cermin":true},
+      {"id":"sel12","x":252,"y":282,"rot":2,"cermin":true},
+      {"id":"sel12","x":252,"y":284,"rot":2,"cermin":true},
+      {"id":"sel12","x":252,"y":286,"rot":2,"cermin":true},
+      {"id":"sel12","x":252,"y":290,"rot":2,"cermin":true},
+      {"id":"sel12","x":252,"y":288,"rot":2,"cermin":true},
+      {"id":"sel12","x":252,"y":292,"rot":2,"cermin":true},
+      {"id":"sel12","x":254,"y":220,"rot":1,"cermin":true},
+      {"id":"sel12","x":254,"y":218,"rot":1,"cermin":true},
+      {"id":"sel12","x":254,"y":216,"rot":1,"cermin":true},
+      {"id":"sel12","x":254,"y":214,"rot":1,"cermin":true},
+      {"id":"sel12","x":254,"y":212,"rot":1,"cermin":true},
+      {"id":"sel12","x":254,"y":210,"rot":1,"cermin":true},
+      {"id":"sel12","x":252,"y":220,"rot":1,"cermin":true},
+      {"id":"sel12","x":252,"y":218,"rot":1,"cermin":true},
+      {"id":"sel12","x":252,"y":216,"rot":1,"cermin":true},
+      {"id":"sel12","x":252,"y":214,"rot":1,"cermin":true},
+      {"id":"sel12","x":252,"y":212,"rot":1,"cermin":true},
+      {"id":"sel12","x":252,"y":210,"rot":1,"cermin":true},
+      {"id":"sel12","x":256,"y":218,"rot":1,"cermin":true},
+      {"id":"sel12","x":256,"y":216,"rot":1,"cermin":true},
+      {"id":"sel12","x":256,"y":214,"rot":1,"cermin":true},
+      {"id":"sel12","x":256,"y":212,"rot":1,"cermin":true},
+      {"id":"sel12","x":256,"y":210,"rot":1,"cermin":true},
+      {"id":"sel12","x":258,"y":214,"rot":1,"cermin":true},
+      {"id":"sel12","x":258,"y":212,"rot":1,"cermin":true},
+      {"id":"sel12","x":252,"y":208,"rot":1,"cermin":true},
+      {"id":"sel12","x":254,"y":208,"rot":1,"cermin":true},
+      {"id":"sel12","x":256,"y":208,"rot":1,"cermin":true},
+      {"id":"sel12","x":254,"y":206,"rot":1,"cermin":true},
+      {"id":"sel12","x":252,"y":206,"rot":1,"cermin":true},
+      {"id":"sel8","x":288,"y":258,"rot":3,"cermin":true},
+      {"id":"sel8","x":288,"y":240,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":290,"y":258,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":290,"y":240,"rot":1,"cermin":true},
+      {"id":"sel8","x":292,"y":256,"rot":1,"cermin":true},
+      {"id":"sel8","x":292,"y":242,"rot":1,"cermin":true},
+      {"id":"sel8","x":294,"y":252,"rot":1,"cermin":true},
+      {"id":"sel8","x":294,"y":246,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":294,"y":242,"rot":0,"cermin":true},
+      {"id":"selmiringkanan19","x":294,"y":254,"rot":2,"cermin":true},
+      {"id":"sel8","x":256,"y":206,"rot":0,"cermin":true},
+      {"id":"sel8","x":252,"y":204,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":242,"y":204,"rot":3,"cermin":true},
+      {"id":"sel8","x":258,"y":210,"rot":0,"cermin":true},
+      {"id":"selmiringkiri19","x":258,"y":206,"rot":0,"cermin":true},
+      {"id":"sel12","x":260,"y":284,"rot":0,"cermin":true},
+      {"id":"sel12","x":260,"y":286,"rot":0,"cermin":true},
+      {"id":"sel12","x":262,"y":282,"rot":0,"cermin":true},
+      {"id":"sel12","x":262,"y":284,"rot":0,"cermin":true},
+      {"id":"sel12","x":262,"y":286,"rot":0,"cermin":true},
+      {"id":"sel12","x":264,"y":282,"rot":0,"cermin":true},
+      {"id":"sel12","x":264,"y":284,"rot":0,"cermin":true},
+      {"id":"sel12","x":264,"y":286,"rot":0,"cermin":true},
+      {"id":"sel12","x":266,"y":280,"rot":0,"cermin":true},
+      {"id":"sel12","x":266,"y":282,"rot":0,"cermin":true},
+      {"id":"sel12","x":266,"y":284,"rot":0,"cermin":true},
+      {"id":"sel12","x":266,"y":286,"rot":0,"cermin":true},
+      {"id":"sel12","x":268,"y":280,"rot":0,"cermin":true},
+      {"id":"sel12","x":268,"y":282,"rot":0,"cermin":true},
+      {"id":"sel12","x":268,"y":284,"rot":0,"cermin":true},
+      {"id":"sel12","x":268,"y":286,"rot":0,"cermin":true},
+      {"id":"sel12","x":278,"y":252,"rot":1,"cermin":true},
+      {"id":"sel12","x":280,"y":252,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":252,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":252,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":252,"rot":1,"cermin":true},
+      {"id":"sel12","x":288,"y":252,"rot":1,"cermin":true},
+      {"id":"sel12","x":290,"y":252,"rot":1,"cermin":true},
+      {"id":"sel12","x":278,"y":254,"rot":1,"cermin":true},
+      {"id":"sel12","x":280,"y":254,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":254,"rot":1,"cermin":true},
+      {"id":"sel12","x":288,"y":254,"rot":1,"cermin":true},
+      {"id":"sel12","x":290,"y":254,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":254,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":254,"rot":1,"cermin":true},
+      {"id":"sel12","x":280,"y":256,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":256,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":256,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":256,"rot":1,"cermin":true},
+      {"id":"sel12","x":288,"y":256,"rot":1,"cermin":true},
+      {"id":"sel12","x":290,"y":256,"rot":1,"cermin":true},
+      {"id":"sel12","x":292,"y":252,"rot":1,"cermin":true},
+      {"id":"sel12","x":292,"y":254,"rot":1,"cermin":true},
+      {"id":"sel12","x":292,"y":246,"rot":1,"cermin":true},
+      {"id":"sel12","x":290,"y":246,"rot":1,"cermin":true},
+      {"id":"sel12","x":288,"y":246,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":246,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":246,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":246,"rot":1,"cermin":true},
+      {"id":"sel12","x":280,"y":246,"rot":1,"cermin":true},
+      {"id":"sel12","x":278,"y":246,"rot":1,"cermin":true},
+      {"id":"sel12","x":292,"y":244,"rot":1,"cermin":true},
+      {"id":"sel12","x":290,"y":244,"rot":1,"cermin":true},
+      {"id":"sel12","x":288,"y":244,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":244,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":244,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":244,"rot":1,"cermin":true},
+      {"id":"sel12","x":280,"y":244,"rot":1,"cermin":true},
+      {"id":"sel12","x":278,"y":244,"rot":1,"cermin":true},
+      {"id":"sel12","x":290,"y":242,"rot":1,"cermin":true},
+      {"id":"sel12","x":288,"y":242,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":242,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":242,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":242,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":240,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":240,"rot":1,"cermin":true},
+      {"id":"sel12","x":280,"y":242,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":258,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":258,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":260,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":260,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":262,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":262,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":262,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":264,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":264,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":264,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":266,"rot":1,"cermin":true},
+      {"id":"sel12","x":284,"y":266,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":268,"rot":1,"cermin":true},
+      {"id":"sel12","x":270,"y":278,"rot":2,"cermin":true},
+      {"id":"sel12","x":270,"y":280,"rot":2,"cermin":true},
+      {"id":"sel12","x":270,"y":282,"rot":2,"cermin":true},
+      {"id":"sel12","x":272,"y":278,"rot":2,"cermin":true},
+      {"id":"sel12","x":274,"y":276,"rot":2,"cermin":true},
+      {"id":"sel12","x":278,"y":270,"rot":3,"cermin":true},
+      {"id":"sel12","x":278,"y":272,"rot":3,"cermin":true},
+      {"id":"sel12","x":280,"y":268,"rot":3,"cermin":true},
+      {"id":"sel12","x":280,"y":270,"rot":3,"cermin":true},
+      {"id":"sel12","x":284,"y":268,"rot":3,"cermin":true},
+      {"id":"sel12","x":280,"y":272,"rot":3,"cermin":true},
+      {"id":"sel12","x":276,"y":274,"rot":3,"cermin":true},
+      {"id":"sel12","x":282,"y":270,"rot":3,"cermin":true},
+      {"id":"sel12","x":280,"y":266,"rot":3,"cermin":true},
+      {"id":"selmiringkanan18","x":254,"y":273,"rot":2,"cermin":true},
+      {"id":"sel12","x":262,"y":288,"rot":2,"cermin":true},
+      {"id":"sel12","x":264,"y":288,"rot":2,"cermin":true},
+      {"id":"sel12","x":288,"y":262,"rot":3,"cermin":true},
+      {"id":"sel12","x":288,"y":264,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":260,"y":290,"rot":3,"cermin":true},
+      {"id":"sel8","x":260,"y":282,"rot":1,"cermin":true},
+      {"id":"sel8","x":264,"y":280,"rot":1,"cermin":true},
+      {"id":"sel8","x":268,"y":278,"rot":1,"cermin":true},
+      {"id":"sel8","x":272,"y":276,"rot":1,"cermin":true},
+      {"id":"sel8","x":282,"y":260,"rot":2,"cermin":true},
+      {"id":"sel8","x":280,"y":264,"rot":2,"cermin":true},
+      {"id":"sel8","x":278,"y":268,"rot":2,"cermin":true},
+      {"id":"sel8","x":276,"y":272,"rot":2,"cermin":true},
+      {"id":"sel8","x":260,"y":288,"rot":3,"cermin":true},
+      {"id":"sel8","x":288,"y":260,"rot":0,"cermin":true},
+      {"id":"sel8","x":264,"y":290,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":266,"y":290,"rot":1,"cermin":true},
+      {"id":"sel12","x":266,"y":288,"rot":2,"cermin":true},
+      {"id":"sel8","x":268,"y":288,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":270,"y":286,"rot":2,"cermin":true},
+      {"id":"sel8","x":270,"y":284,"rot":3,"cermin":true},
+      {"id":"selmiringkiri19","x":272,"y":284,"rot":1,"cermin":true},
+      {"id":"sel12","x":272,"y":282,"rot":2,"cermin":true},
+      {"id":"sel12","x":272,"y":280,"rot":2,"cermin":true},
+      {"id":"sel12","x":274,"y":280,"rot":2,"cermin":true},
+      {"id":"sel8","x":274,"y":282,"rot":3,"cermin":true},
+      {"id":"selmiringkanan19","x":276,"y":280,"rot":2,"cermin":true},
+      {"id":"sel12","x":274,"y":278,"rot":0,"cermin":true},
+      {"id":"sel12","x":288,"y":266,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":266,"rot":1,"cermin":true},
+      {"id":"sel12","x":286,"y":268,"rot":1,"cermin":true},
+      {"id":"sel12","x":278,"y":274,"rot":1,"cermin":true},
+      {"id":"sel12","x":280,"y":274,"rot":1,"cermin":true},
+      {"id":"sel12","x":282,"y":272,"rot":1,"cermin":true},
+      {"id":"selmiringkiri19","x":290,"y":260,"rot":0,"cermin":true},
+      {"id":"sel8","x":290,"y":264,"rot":2,"cermin":true},
+      {"id":"sel8","x":288,"y":268,"rot":2,"cermin":true},
+      {"id":"sel8","x":284,"y":270,"rot":2,"cermin":true},
+      {"id":"sel8","x":282,"y":274,"rot":2,"cermin":true},
+      {"id":"selmiringkanan19","x":290,"y":266,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":286,"y":270,"rot":1,"cermin":true},
+      {"id":"selmiringkanan19","x":284,"y":272,"rot":2,"cermin":true},
+      {"id":"selmiringkiri19","x":280,"y":276,"rot":1,"cermin":true},
+      {"id":"sel12","x":276,"y":278,"rot":2,"cermin":true},
+      {"id":"sel12","x":278,"y":276,"rot":1,"cermin":true},
+      {"id":"sel15","x":276,"y":276,"rot":1,"cermin":true},
+      {"id":"sel15","x":274,"y":274,"rot":1,"cermin":true},
+      {"id":"selmiringkanan18","x":278,"y":278,"rot":2,"cermin":true}
+    ]}
   ]
 }
