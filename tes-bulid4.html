@@ -1463,6 +1463,7 @@ function muatTema(id) {
     siapAset = false;
     galatAset = '';
     comps = [];
+    versiComps++;
     occ = new Map();
     riwayat = [];
     alat = null;
@@ -1566,6 +1567,80 @@ function gambarComp(c, alpha) {
     gambarShape(sh(c), c.ox, c.oy, alpha);
 }
 
+// ==========================================
+// CACHE BLOK (Langkah 1)
+// Komponen digambar sekali per blok 16 x 16 sel ke kanvas kecil. Saat kamera bergerak,
+// cukup menyalin blok yang terlihat. Indeks dibangun ulang saat versiComps berubah,
+// cache blok dibersihkan saat skala berubah. CHUNK_AKTIF = false mengembalikan cara lama.
+// ==========================================
+let CHUNK_AKTIF = true;
+const BLOK_SEL = 16;
+let blokIndex = null, blokVersi = -1, blokCache = new Map(), blokSkala = 0;
+
+function bangunIndexBlok() {
+    blokIndex = new Map();
+    comps.forEach((c, idx) => {
+        const s = sh(c);
+        const i0 = Math.floor(c.ox / BLOK_SEL), i1 = Math.floor((c.ox + s.w - 1) / BLOK_SEL);
+        const j0 = Math.floor(c.oy / BLOK_SEL), j1 = Math.floor((c.oy + s.h - 1) / BLOK_SEL);
+        for (let bi = i0; bi <= i1; bi++) for (let bj = j0; bj <= j1; bj++) {
+            const k = kunci(bi, bj);
+            if (!blokIndex.has(k)) blokIndex.set(k, []);
+            blokIndex.get(k).push(idx);
+        }
+    });
+    blokVersi = versiComps;
+    blokSkala = kamera.skala;
+    blokCache = new Map();
+}
+
+function pastikanBlok() {
+    if (blokVersi !== versiComps) bangunIndexBlok();
+    else if (blokSkala !== kamera.skala) { blokCache = new Map(); blokSkala = kamera.skala; }
+}
+
+// Menggambar satu blok ke kanvas tersendiri, dengan skala layar saat ini
+function bangunBlok(bi, bj, daftar) {
+    const L = BLOK_SEL * C;
+    const S = Math.max(1, Math.round(L * kamera.skala));
+    const sk = S / L;
+    const kan = document.createElement('canvas');
+    kan.width = S; kan.height = S;
+    const g = kan.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    const ox0 = bi * BLOK_SEL, oy0 = bj * BLOK_SEL;
+    for (const idx of daftar) {
+        const c = comps[idx];
+        const s = sh(c);
+        const x = Math.round((c.ox - ox0) * C * sk);
+        const y = Math.round((c.oy - oy0) * C * sk);
+        const x1 = Math.round((c.ox - ox0 + s.w) * C * sk);
+        const y1 = Math.round((c.oy - oy0 + s.h) * C * sk);
+        g.drawImage(s.canvas, x, y, x1 - x, y1 - y);
+    }
+    return kan;
+}
+
+function gambarComps() {
+    if (!CHUNK_AKTIF) { for (const c of comps) gambarComp(c, 1); return; }
+    pastikanBlok();
+    const L = BLOK_SEL * C;
+    const S = Math.max(1, Math.round(L * kamera.skala));
+    const iA = Math.floor(dariSX(0) / L), iB = Math.floor(dariSX(W) / L);
+    const jA = Math.floor(dariSY(0) / L), jB = Math.floor(dariSY(H) / L);
+    for (let bi = iA; bi <= iB; bi++) for (let bj = jA; bj <= jB; bj++) {
+        const k = kunci(bi, bj);
+        let kan = blokCache.get(k);
+        if (kan === undefined) {
+            const daftar = blokIndex.get(k);
+            kan = daftar ? bangunBlok(bi, bj, daftar) : null;
+            blokCache.set(k, kan);
+        }
+        if (!kan) continue;
+        ctx.drawImage(kan, Math.round(toSX(bi * L)), Math.round(toSY(bj * L)), S, S);
+    }
+}
+
 function gambarKisi(g = ctx) {
     const sel = C * kamera.skala;
     if (sel < 4) return;
@@ -1665,26 +1740,35 @@ function gambarHologram(now) {
     ctx.restore();
 }
 
+// Teks dan lebar panel HUD hanya dihitung ulang saat isinya berubah
+let hudKunci = '', hudCache = null;
 function gambarHUD() {
-    const buatan = comps.filter(c => !c.permanen).length;
-    const baris = [
-        `Tema: ${T.nama}`,
-        `Mode: ${mode === 'bangun' ? 'BUILD' : 'UJI'}`,
-        `Alat: ${alat ? (alat === 'hapus' ? 'Hapus' : (NAMA[alat] || alat)) : 'Geser'}`,
-        `Putar: ${rotSiap * 90}°`,
-        `Cermin: ${cerminOn ? 'On' : 'Off'}   4 arah: ${cermin4On ? 'On' : 'Off'}   Grid: ${gridOn ? 'On' : 'Off'}`,
-        `Komponen: ${buatan}`,
-        `Sel terpakai: ${occ.size}`,
-        `Area: ${AREA} x ${AREA} sel`,
-        `Zoom: ${kamera.skala.toFixed(2)}`
-    ];
-    if (galatAset) baris.push('Galat: ' + galatAset);
+    const kunciHud = [T.nama, mode, alat, rotSiap, cerminOn, cermin4On, gridOn, versiComps,
+        kamera.skala.toFixed(2), galatAset].join('|');
     ctx.save();
     ctx.font = '13px monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    let lebar = 0;
-    for (const t of baris) lebar = Math.max(lebar, ctx.measureText(t).width);
+    if (kunciHud !== hudKunci || !hudCache) {
+        const buatan = comps.filter(c => !c.permanen).length;
+        const baris = [
+            `Tema: ${T.nama}`,
+            `Mode: ${mode === 'bangun' ? 'BUILD' : 'UJI'}`,
+            `Alat: ${alat ? (alat === 'hapus' ? 'Hapus' : (NAMA[alat] || alat)) : 'Geser'}`,
+            `Putar: ${rotSiap * 90}°`,
+            `Cermin: ${cerminOn ? 'On' : 'Off'}   4 arah: ${cermin4On ? 'On' : 'Off'}   Grid: ${gridOn ? 'On' : 'Off'}`,
+            `Komponen: ${buatan}`,
+            `Sel terpakai: ${occ.size}`,
+            `Area: ${AREA} x ${AREA} sel`,
+            `Zoom: ${kamera.skala.toFixed(2)}`
+        ];
+        if (galatAset) baris.push('Galat: ' + galatAset);
+        let lebar = 0;
+        for (const t of baris) lebar = Math.max(lebar, ctx.measureText(t).width);
+        hudCache = { baris, lebar };
+        hudKunci = kunciHud;
+    }
+    const { baris, lebar } = hudCache;
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     ctx.fillRect(6, 6, lebar + 12, baris.length * 17 + 8);
     hudBawah = 6 + baris.length * 17 + 8;
@@ -1742,7 +1826,7 @@ function gambar(now) {
         ctx.fillRect(k.x, k.y, k.w, k.h);
         if (gridOn) tampilKisi();
     }
-    for (const c of comps) gambarComp(c, 1);
+    gambarComps();
     if (mode === 'bangun') {
         gambarBatas();
         gambarSumbuCermin();
@@ -1774,7 +1858,7 @@ function gambarError() {
 // Diatur dengan UKUR_AKTIF. Hapus blok ini kalau sudah tidak diperlukan.
 // ==========================================
 const UKUR_AKTIF = true;
-const UKUR_NAMA = ['gambarComp', 'tampilKisi', 'gambarGhost', 'gambarHologram', 'gambarHUD',
+const UKUR_NAMA = ['gambarComps', 'bangunBlok', 'bangunIndexBlok', 'tampilKisi', 'gambarGhost', 'gambarHologram', 'gambarHUD',
     'statusGhost', 'validasiKandidat', 'bangunOcc', 'terhubungSet', 'aturanPendorong',
     'aturanSelMiring', 'cekSisaValid', 'tempatDiSel', 'hapusDi', 'buatGrup'];
 let ukurData = {}, ukurFrame = { n: 0, total: 0, maks: 0 }, ukurTampil = null, ukurMulai = 0;
