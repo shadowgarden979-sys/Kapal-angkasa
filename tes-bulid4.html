@@ -39,6 +39,7 @@ textarea{width:100%;font:12px monospace;background:#000;color:#fde68a;border:2px
 <div id="opsi">
     <button id="btn-grid">Grid: On</button>
     <button id="btn-cermin">Cermin: Off</button>
+    <button id="btn-cermin4">Cermin 4 Arah: Off</button>
     <button id="btn-seret">Seret: Tempat</button>
 </div>
 <div id="zoom"></div>
@@ -182,6 +183,7 @@ const opsi = document.getElementById('opsi');
 const btnGrid = document.getElementById('btn-grid');
 const btnCermin = document.getElementById('btn-cermin');
 const btnSeret = document.getElementById('btn-seret');
+const btnCermin4 = document.getElementById('btn-cermin4');
 const modal = document.getElementById('modal');
 const modalJudul = document.getElementById('modal-judul');
 const modalIsi = document.getElementById('modal-isi');
@@ -220,6 +222,7 @@ let daftarDesain = [];
 let daftarGalat = '';
 let gridOn = true;
 let cerminOn = false;
+let cermin4On = false;   // cermin 4 arah: kiri-kanan dan atas-bawah, sumbu di tengah inti
 let gidTerakhir = 0;
 
 const kunci = (i, j) => i + ',' + j;
@@ -311,8 +314,10 @@ function siapkanBentuk(img) {
         cur = putarBentuk(cur);
     }
     const flip = rot.map(flipBentuk);
+    const flipV = rot.map(flipVBentuk);
+    const flipHV = flipV.map(flipBentuk);
     return {
-        rot, flip,
+        rot, flip, flipV, flipHV,
         fw: Math.ceil(SW / C), fh: Math.ceil(SH / C),   // ukuran bingkai asli dalam sel
         minI, minJ                                       // posisi bagian di dalam bingkai
     };
@@ -372,6 +377,24 @@ function flipBentuk(s) {
     };
 }
 
+// Cermin vertikal: sel (x, y) -> (x, h-1-y), arah (dx, dy) -> (dx, -dy)
+function flipVBentuk(s) {
+    const c = document.createElement('canvas');
+    c.width = s.w * C; c.height = s.h * C;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.translate(0, c.height);
+    g.scale(1, -1);
+    g.drawImage(s.canvas, 0, 0);
+    return {
+        w: s.w,
+        h: s.h,
+        cells: s.cells.map(([x, y]) => [x, s.h - 1 - y]),
+        canvas: c,
+        flat: s.flat.map(([dx, dy]) => [dx, -dy])
+    };
+}
+
 function muatBentuk(target, nama, file) {
     return new Promise(res => {
         const img = new Image();
@@ -391,6 +414,8 @@ function muatBentuk(target, nama, file) {
 // Bentuk yang dipakai sebuah komponen (normal atau cermin)
 function sh(c) {
     const b = bentuk[c.id];
+    if (c.flip && c.vflip) return b.flipHV[c.rot];
+    if (c.vflip) return b.flipV[c.rot];
     return c.flip ? b.flip[c.rot] : b.rot[c.rot];
 }
 // Semua sel mutlak yang ditempati sebuah komponen
@@ -530,19 +555,54 @@ function aturanSelMiring(c, occF) {
 // ==========================================
 // 6. TARUH, HAPUS, DAN RIWAYAT
 // ==========================================
-// Membuat grup penaruhan: bagian asli, dan pasangan cerminnya kalau cermin menyala.
-// Bagian yang bayangannya identik dengan dirinya sendiri tidak digandakan.
-function buatGrup(id, ox, oy, rot, pakaiCermin = cerminOn) {
+// Mode cermin: 'tidak', 'h' (kiri-kanan, cara lama), atau 'empat' (kiri-kanan dan atas-bawah).
+// Sumbu di tengah inti pada tema stasiun. Tema lain tetap memakai tengah area.
+function normMode(m) {
+    if (m === true) return 'h';
+    if (m === false || m == null) return 'tidak';
+    return m;
+}
+function modeCerminAktif() { return cermin4On ? 'empat' : (cerminOn ? 'h' : 'tidak'); }
+// Sumbu cermin dalam satuan setengah sel (dikali 2 supaya tetap bilangan bulat)
+function sumbuCermin() {
+    const inti = temaId === 'stasiun' ? comps.find(c => c.permanen && c.id === 'inti') : null;
+    if (!inti) return { ax2: AREA, ay2: AREA };
+    const s = sh(inti);
+    return { ax2: 2 * inti.ox + s.w, ay2: 2 * inti.oy + s.h };
+}
+const kunciGrupSel = c => selAbsolut(c).map(([i, j]) => kunci(i, j)).sort().join(';');
+
+// Membuat grup penaruhan: bagian asli beserta bayangannya sesuai mode cermin.
+function buatGrup(id, ox, oy, rot, mode = modeCerminAktif()) {
+    mode = normMode(mode);
     const A = { id, ox, oy, rot, flip: false, gid: null };
-    const grup = [A];
-    if (pakaiCermin) {
-        const s = sh(A);
-        const B = { id, ox: AREA - ox - s.w, oy, rot, flip: true, gid: null };
-        const ka = selAbsolut(A).map(([i, j]) => kunci(i, j)).sort().join(';');
-        const kb = selAbsolut(B).map(([i, j]) => kunci(i, j)).sort().join(';');
-        if (ka !== kb) grup.push(B);
+    if (mode === 'tidak') return [A];
+    const { ax2, ay2 } = sumbuCermin();
+    const s = sh(A);
+    if (mode === 'h') {
+        // Cara lama: satu pasangan kiri-kanan. Bayangan yang sama dengan dirinya tidak digandakan.
+        const B = { id, ox: ax2 - ox - s.w, oy, rot, flip: true, gid: null };
+        return kunciGrupSel(A) !== kunciGrupSel(B) ? [A, B] : [A];
     }
-    return grup;
+    // Mode 'empat': bagian asli wajib valid. Bayangan yang tabrakan, keluar area,
+    // atau putus dari inti dilewati satu per satu, tidak membatalkan klik.
+    if (validasiKandidat([A])) return [A];
+    const hasil = [A];
+    const sudah = new Set([kunciGrupSel(A)]);
+    const bayangan = [
+        { ox: ax2 - ox - s.w, oy: oy, flip: true, vflip: false },
+        { ox: ox, oy: ay2 - oy - s.h, flip: false, vflip: true },
+        { ox: ax2 - ox - s.w, oy: ay2 - oy - s.h, flip: true, vflip: true }
+    ];
+    for (const v of bayangan) {
+        const C = { id, ox: v.ox, oy: v.oy, rot, flip: v.flip, vflip: v.vflip, gid: null };
+        const k = kunciGrupSel(C);
+        if (sudah.has(k)) continue;
+        if (validasiKandidat(hasil.concat([C]))) continue;
+        sudah.add(k);
+        hasil.push(C);
+    }
+    return hasil;
 }
 
 // ==========================================
@@ -557,9 +617,11 @@ const TAMPILAN_MERIAM = [
 ];
 
 // Alas meriam beserta rumah dan lasnya. Satu grup, sehingga hapus ikut menghapus semuanya.
-function buatGrupMeriam(ox, oy, pakaiCermin = cerminOn) {
+function buatGrupMeriam(ox, oy, mode = modeCerminAktif()) {
     const hasil = [];
-    for (const a of buatGrup(MERIAM_ID, ox, oy, 0, pakaiCermin)) {
+    // Meriam belum punya cermin empat arah: tampilan laras hanya mengikuti kiri-kanan
+    const m = normMode(mode) === 'empat' ? 'h' : normMode(mode);
+    for (const a of buatGrup(MERIAM_ID, ox, oy, 0, m)) {
         hasil.push(a);
         for (const t of TAMPILAN_MERIAM) {
             hasil.push({
@@ -580,10 +642,10 @@ function buatGrupMeriam(ox, oy, pakaiCermin = cerminOn) {
 function rotUntuk(id) { return id === MERIAM_ID ? 0 : rotSiap; }
 
 // Satu titik pintu untuk membuat grup, dipakai penempatan, pratinjau, dan impor
-function grupUntuk(id, ox, oy, rot, pakaiCermin = cerminOn) {
+function grupUntuk(id, ox, oy, rot, mode = modeCerminAktif()) {
     return id === MERIAM_ID
-        ? buatGrupMeriam(ox, oy, pakaiCermin)
-        : buatGrup(id, ox, oy, rot, pakaiCermin);
+        ? buatGrupMeriam(ox, oy, mode)
+        : buatGrup(id, ox, oy, rot, mode);
 }
 
 function simpan() {
@@ -768,6 +830,8 @@ function segarkanOpsi() {
     btnGrid.classList.toggle('aktif', gridOn);
     btnCermin.textContent = 'Cermin: ' + (cerminOn ? 'On' : 'Off');
     btnCermin.classList.toggle('aktif', cerminOn);
+    btnCermin4.textContent = 'Cermin 4 Arah: ' + (cermin4On ? 'On' : 'Off');
+    btnCermin4.classList.toggle('aktif', cermin4On);
     btnSeret.textContent = 'Seret: ' + (seretMode === 'tempat' ? 'Tempat' : 'Geser');
     btnSeret.classList.toggle('aktif', seretMode === 'geser');
 }
@@ -943,11 +1007,13 @@ function bentukDesain(nama) {
     // Cermin ditentukan dari adanya bagian cermin (flip) dalam grup yang sama.
     // Grup meriam punya gid walau tidak bercermin, jadi gid saja tidak cukup.
     const adaCermin = new Set(comps.filter(x => x.flip && x.gid != null).map(x => x.gid));
+    const adaCermin4 = new Set(comps.filter(x => x.vflip && x.gid != null).map(x => x.gid));
     for (const c of comps) {
         // Bagian cermin dan tampilan tidak ditulis: dibuat ulang saat impor
-        if (c.permanen || c.flip || c.visual || c.id === 'sel16x16') continue;
+        if (c.permanen || c.flip || c.vflip || c.visual || c.id === 'sel16x16') continue;
         const e = { id: c.id, x: c.ox, y: c.oy, rot: c.rot };
         if (c.gid != null && adaCermin.has(c.gid)) e.cermin = true;
+        if (c.gid != null && adaCermin4.has(c.gid)) e.cermin4 = true;
         obj.bentuk.push(e);
     }
     return obj;
@@ -1026,6 +1092,19 @@ function salinCadangan(teks, berhasil) {
     ta.remove();
 }
 
+// Format ringkas: satu bagian per baris, tetap berupa JSON yang valid
+function teksRingkas(obj) {
+    const baris = ['{', '  "versi": ' + JSON.stringify(obj.versi) + ',', '  "desain": ['];
+    obj.desain.forEach((d, i) => {
+        const { bentuk, ...meta } = d;
+        baris.push('    ' + JSON.stringify(meta).slice(0, -1) + ',"bentuk":[');
+        bentuk.forEach((b, j) => baris.push('      ' + JSON.stringify(b) + (j < bentuk.length - 1 ? ',' : '')));
+        baris.push('    ]}' + (i < obj.desain.length - 1 ? ',' : ''));
+    });
+    baris.push('  ]', '}');
+    return baris.join('\n');
+}
+
 // Salin Desain: membaca daftar dari repo, menggabungkan desain baru, lalu menyajikan daftar lengkap
 function salinDesain() {
     if (!siapAset) return;
@@ -1073,7 +1152,7 @@ function salinDesain() {
             info += ' Daftar berisi ' + list.length + ' desain.';
         }
 
-        const teks = JSON.stringify({ versi: VERSI_DAFTAR, desain: list }, null, 2);
+        const teks = teksRingkas({ versi: VERSI_DAFTAR, desain: list });
 
         const k = document.createElement('div');
         k.className = 'kolom';
@@ -1158,7 +1237,7 @@ function normalBentuk(e, bolehSel) {
     if (e.id === 'sel16x16' && !bolehSel) return null;
     if (!Number.isInteger(e.x) || !Number.isInteger(e.y)) return null;
     const rot = Number.isInteger(e.rot) ? ((e.rot % 4) + 4) % 4 : 0;
-    return { id: e.id, ox: e.x, oy: e.y, rot, cermin: e.cermin === true };
+    return { id: e.id, ox: e.x, oy: e.y, rot, cermin: e.cermin === true, cermin4: e.cermin4 === true };
 }
 
 // Seluruh bangunan dicek sekaligus: tidak ada sel bertabrakan, semua di dalam area, dan aturan terpenuhi
@@ -1222,10 +1301,11 @@ function tempatkanDesain(d) {
 
     // Bentuk besar dibuat menjadi grup (termasuk pasangan cermin)
     const grupList = bentukSemua.map(e => {
+        const modeImpor = v1 ? 'tidak' : (e.cermin4 === true ? 'empat' : (e.cermin === true ? 'h' : 'tidak'));
         const grup = e.id === MERIAM_ID
-            ? buatGrupMeriam(e.ox, e.oy, !v1 && e.cermin === true)
-            : (!v1 && e.cermin)
-                ? buatGrup(e.id, e.ox, e.oy, e.rot, true)
+            ? buatGrupMeriam(e.ox, e.oy, modeImpor)
+            : (modeImpor !== 'tidak')
+                ? buatGrup(e.id, e.ox, e.oy, e.rot, modeImpor)
                 : [{ id: e.id, ox: e.ox, oy: e.oy, rot: e.rot, flip: v1 && e.cermin, gid: null }];
         const g = grup.length > 1 ? gidBaru() : null;
         grup.forEach(x => { x.gid = g; });
@@ -1415,6 +1495,7 @@ tombolMenu.addEventListener('click', bukaMenu);
 tombolSalin.addEventListener('click', salinDesain);
 btnGrid.addEventListener('click', () => { gridOn = !gridOn; segarkanOpsi(); });
 btnCermin.addEventListener('click', () => { cerminOn = !cerminOn; segarkanOpsi(); });
+btnCermin4.addEventListener('click', () => { cermin4On = !cermin4On; segarkanOpsi(); });
 btnSeret.addEventListener('click', () => {
     seretMode = seretMode === 'tempat' ? 'geser' : 'tempat';
     aksi = null;
@@ -1471,15 +1552,21 @@ function gambarBatas() {
 
 // Garis tengah sebagai sumbu cermin, hanya saat cermin menyala
 function gambarSumbuCermin() {
-    if (!cerminOn) return;
+    if (!cerminOn && !cermin4On) return;
+    const sb = sumbuCermin();
     ctx.save();
     ctx.strokeStyle = 'rgba(253,224,71,0.5)';
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
-    const x = Math.round(toSX(PX_AREA / 2)) + 0.5;
+    const x = Math.round(toSX(sb.ax2 * C / 2)) + 0.5;
     ctx.beginPath();
     ctx.moveTo(x, toSY(0));
     ctx.lineTo(x, toSY(PX_AREA));
+    if (cermin4On) {
+        const y = Math.round(toSY(sb.ay2 * C / 2)) + 0.5;
+        ctx.moveTo(toSX(0), y);
+        ctx.lineTo(toSX(PX_AREA), y);
+    }
     ctx.stroke();
     ctx.restore();
 }
@@ -1523,7 +1610,7 @@ function gambarHUD() {
         `Mode: ${mode === 'bangun' ? 'BUILD' : 'UJI'}`,
         `Alat: ${alat ? (alat === 'hapus' ? 'Hapus' : (NAMA[alat] || alat)) : 'Geser'}`,
         `Putar: ${rotSiap * 90}°`,
-        `Cermin: ${cerminOn ? 'On' : 'Off'}   Grid: ${gridOn ? 'On' : 'Off'}`,
+        `Cermin: ${cerminOn ? 'On' : 'Off'}   4 arah: ${cermin4On ? 'On' : 'Off'}   Grid: ${gridOn ? 'On' : 'Off'}`,
         `Komponen: ${buatan}`,
         `Sel terpakai: ${occ.size}`,
         `Area: ${AREA} x ${AREA} sel`,
@@ -1556,8 +1643,8 @@ function gambarStatus(now) {
         t = 'Tap atau seret di atas komponen untuk menghapus';
     } else if (alat) {
         t = 'Seret di kanvas untuk menaruh. Klik bentuk lagi untuk batal';
-    } else if (cerminOn) {
-        t = 'Cermin aktif. Bagian yang ditaruh ikut dicerminkan';
+    } else if (cerminOn || cermin4On) {
+        t = cermin4On ? 'Cermin 4 arah aktif. Bagian ikut dicerminkan ke empat arah dari tengah inti' : 'Cermin aktif. Bagian yang ditaruh ikut dicerminkan';
     } else {
         t = 'Seret untuk geser. Pilih bentuk untuk mulai menaruh';
     }
