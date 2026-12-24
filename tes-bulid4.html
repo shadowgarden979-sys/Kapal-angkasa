@@ -572,6 +572,8 @@ function sumbuCermin() {
     return { ax2: 2 * inti.ox + s.w, ay2: 2 * inti.oy + s.h };
 }
 const kunciGrupSel = c => selAbsolut(c).map(([i, j]) => kunci(i, j)).sort().join(';');
+// Nama arah salinan, dipakai untuk pesan salinan yang dilewati
+const NAMA_VARIAN = { h: 'kiri-kanan', v: 'atas-bawah', hv: 'sudut seberang' };
 
 // Membuat grup penaruhan: bagian asli beserta bayangannya sesuai mode cermin.
 function buatGrup(id, ox, oy, rot, mode = modeCerminAktif()) {
@@ -591,18 +593,24 @@ function buatGrup(id, ox, oy, rot, mode = modeCerminAktif()) {
     const hasil = [A];
     const sudah = new Set([kunciGrupSel(A)]);
     const bayangan = [
-        { ox: ax2 - ox - s.w, oy: oy, flip: true, vflip: false },
-        { ox: ox, oy: ay2 - oy - s.h, flip: false, vflip: true },
-        { ox: ax2 - ox - s.w, oy: ay2 - oy - s.h, flip: true, vflip: true }
+        { nama: 'h', ox: ax2 - ox - s.w, oy: oy, flip: true, vflip: false },
+        { nama: 'v', ox: ox, oy: ay2 - oy - s.h, flip: false, vflip: true },
+        { nama: 'hv', ox: ax2 - ox - s.w, oy: ay2 - oy - s.h, flip: true, vflip: true }
     ];
+    const dilewati = [];
     for (const v of bayangan) {
         const C = { id, ox: v.ox, oy: v.oy, rot, flip: v.flip, vflip: v.vflip, gid: null };
         const k = kunciGrupSel(C);
         if (sudah.has(k)) continue;
-        if (validasiKandidat(hasil.concat([C]))) continue;
+        const alasan = validasiKandidat(hasil.concat([C]));
+        if (alasan) {
+            dilewati.push('salinan ' + NAMA_VARIAN[v.nama] + ' dilewati: ' + alasan.replace(/^cermin: /, ''));
+            continue;
+        }
         sudah.add(k);
         hasil.push(C);
     }
+    hasil.dilewati = dilewati;
     return hasil;
 }
 
@@ -681,7 +689,9 @@ function tempatDiSel(sel) {
     const grup = grupUntuk(alat, ox, oy, rot);
     if (validasiKandidat(grup)) return false;
     if (!sudahSnapTempat) { simpan(); sudahSnapTempat = true; }
-    return taruhGrup(grup, true);
+    const hasilTaruh = taruhGrup(grup, true);
+    if (hasilTaruh && grup.dilewati && grup.dilewati.length) tampilPesan(grup.dilewati.join('; '), PESAN_MS, '#fde68a');
+    return hasilTaruh;
 }
 
 // Garis antar sel untuk seret penempatan, supaya gerakan cepat tidak melewatkan sel
@@ -751,7 +761,7 @@ function statusGhost() {
     if (aksi !== 'tempat' || !alat || !kursor) return null;
     const { ox, oy } = anchor(alat, kursor, rotUntuk(alat));
     const grup = grupUntuk(alat, ox, oy, rotUntuk(alat));
-    return { grup, alasan: validasiKandidat(grup) };
+    return { grup, alasan: validasiKandidat(grup), dilewati: grup.dilewati || [] };
 }
 
 // Komponen permanen dipasang di tengah bingkai, dengan posisi relatif bagiannya
@@ -1642,7 +1652,8 @@ function gambarStatus(now) {
         warna = pesanSementara.warna;
     } else if (g) {
         t = g.alasan ? 'Tidak bisa: ' + g.alasan : (g.grup.length > 1 ? 'Bisa ditaruh beserta cerminnya, lepas untuk meletakkan' : 'Bisa ditaruh, lepas untuk meletakkan');
-        warna = g.alasan ? '#fca5a5' : '#86efac';
+        if (!g.alasan && g.dilewati.length) t += '. ' + g.dilewati.join('; ');
+        warna = g.alasan ? '#fca5a5' : (g.dilewati.length ? '#fde68a' : '#86efac');
     } else if (alat === 'hapus') {
         t = 'Tap atau seret di atas komponen untuk menghapus';
     } else if (alat) {
