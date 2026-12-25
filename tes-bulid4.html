@@ -1711,8 +1711,31 @@ function bangunOverview() {
     for (const c of comps) gambarKomponenKe(g, c, OV_PX_PER_SEL, 0, 0);
     ovPenuhKotor = false;
 }
+// Antrean kerja: pekerjaan berat dibagi per frame dengan batas waktu, supaya tidak ada satu frame yang membeku.
+const BUDGET_MS = 4;
+let ovTertunda = false;          // true kalau peta ringkas masih dibangun bertahap dan butuh frame lanjutan
+let ovBaru = null, ovBaruIdx = 0; // kanvas peta ringkas yang sedang dibangun (dipakai setelah selesai)
 function gambarOverview() {
-    if (!ovCanvas || ovPenuhKotor) bangunOverview();
+    // Peta lama saja: dibangun penuh sekali di awal (belum ada yang bisa ditampilkan)
+    if (!ovCanvas) bangunOverview();
+    // Data berubah: bangun kanvas baru bertahap, peta lama tetap tampil sampai kanvas baru siap
+    if (ovPenuhKotor) {
+        ovPenuhKotor = false;
+        ovBaru = document.createElement('canvas');
+        ovBaru.width = AREA * OV_PX_PER_SEL; ovBaru.height = AREA * OV_PX_PER_SEL;
+        ovBaruIdx = 0;
+    }
+    if (ovBaru) {
+        const t0 = performance.now();
+        const g = ovBaru.getContext('2d');
+        while (ovBaruIdx < comps.length) {
+            gambarKomponenKe(g, comps[ovBaruIdx], OV_PX_PER_SEL, 0, 0);
+            ovBaruIdx++;
+            if (performance.now() - t0 > BUDGET_MS) break;
+        }
+        if (ovBaruIdx >= comps.length) { ovCanvas = ovBaru; ovBaru = null; }
+        ovTertunda = ovBaru !== null;
+    }
     const L = AREA * C;
     const x0 = Math.round(toSX(0)), x1 = Math.round(toSX(L));
     const y0 = Math.round(toSY(0)), y1 = Math.round(toSY(L));
@@ -1730,6 +1753,22 @@ function pastikanBlok() {
 const SKALA_BLOK = 1;     // 1 piksel per px dunia = resolusi asli sprite (16 px per sel)
 const BLOK_BARU_PER_FRAME = 6;   // batas blok yang dibangun per frame, supaya zoom tidak membeku
 let blokTertunda = false;        // true kalau ada blok yang belum sempat dibangun dan digambar langsung
+
+// Batas cache blok (LRU). Urutan Map = urutan pemakaian: entri paling depan adalah yang paling lama tidak dipakai.
+// Blok yang terlihat disentuh setiap frame, jadi tidak pernah dibuang selama masih terlihat.
+const BLOK_CACHE_MIN = 64;
+function sentuhBlok(k) {
+    const v = blokCache.get(k);
+    blokCache.delete(k);
+    blokCache.set(k, v);
+}
+function pangkasBlok(batas) {
+    for (const k of blokCache.keys()) {
+        if (blokCache.size <= batas) break;
+        blokCache.delete(k);
+    }
+}
+
 function bangunBlok(bi, bj, daftar) {
     const L = BLOK_SEL * C;
     const S = L * SKALA_BLOK;
@@ -1751,45 +1790,39 @@ function bangunBlok(bi, bj, daftar) {
 }
 
 function gambarComps() {
+    ovTertunda = false;
     if (!CHUNK_AKTIF) { for (const c of comps) gambarComp(c, 1); return; }
     if (kamera.skala < OV_SKALA_MAKS) { gambarOverview(); return; }
     pastikanBlok();
     const L = BLOK_SEL * C;
     const iA = Math.floor(dariSX(0) / L), iB = Math.floor(dariSX(W) / L);
     const jA = Math.floor(dariSY(0) / L), jB = Math.floor(dariSY(H) / L);
-    // Blok terlihat yang belum punya kanvas. Kalau terlalu banyak, frame ini memakai peta ringkas
-    // dan hanya sebagian blok yang dibangun, supaya zoom tidak membeku.
-    let belum = 0;
+    const terlihat = (iB - iA + 1) * (jB - jA + 1);
+    const batasCache = Math.max(BLOK_CACHE_MIN, terlihat + 16);
+    // Tahap 1: bangun blok yang belum ada, selama masih dalam batas waktu (minimal satu blok per frame)
+    const t0 = performance.now();
+    let dibangun = 0, tertunda = 0;
     for (let bi = iA; bi <= iB; bi++) for (let bj = jA; bj <= jB; bj++) {
         const k = kunci(bi, bj);
-        if (!blokCache.has(k) && blokIndex.has(k)) belum++;
+        if (blokCache.has(k)) { sentuhBlok(k); continue; }
+        if (!blokIndex.has(k)) { blokCache.set(k, null); continue; }
+        if (dibangun > 0 && performance.now() - t0 > BUDGET_MS) { tertunda++; continue; }
+        blokCache.set(k, bangunBlok(bi, bj, blokIndex.get(k)));
+        dibangun++;
     }
-    blokTertunda = belum > BLOK_BARU_PER_FRAME;
-    if (blokTertunda) {
-        gambarOverview();
-        let sisa = BLOK_BARU_PER_FRAME;
-        for (let bi = iA; bi <= iB && sisa > 0; bi++) for (let bj = jA; bj <= jB && sisa > 0; bj++) {
-            const k = kunci(bi, bj);
-            if (blokCache.has(k) || !blokIndex.has(k)) continue;
-            blokCache.set(k, bangunBlok(bi, bj, blokIndex.get(k)));
-            sisa--;
-        }
-        return;
-    }
+    blokTertunda = tertunda > 0;
+    // Tahap 2: kalau ada blok yang tertunda, peta ringkas dulu sebagai dasar, lalu blok yang sudah siap di atasnya
+    if (blokTertunda) gambarOverview();
     for (let bi = iA; bi <= iB; bi++) for (let bj = jA; bj <= jB; bj++) {
-        const k = kunci(bi, bj);
-        let kan = blokCache.get(k);
-        if (kan === undefined) {
-            const daftar = blokIndex.get(k);
-            kan = daftar ? bangunBlok(bi, bj, daftar) : null;
-            blokCache.set(k, kan);
-        }
+        const kan = blokCache.get(kunci(bi, bj));
         if (!kan) continue;
         // Tepi blok dibulatkan dari dua titik supaya blok bersebelahan tidak menyisakan celah
-        const x0 = Math.round(toSX(bi * L)), x1 = Math.round(toSX((bi + 1) * L));
-        const y0 = Math.round(toSY(bj * L)), y1 = Math.round(toSY((bj + 1) * L));
+        const L2 = BLOK_SEL * C;
+        const x0 = Math.round(toSX(bi * L2)), x1 = Math.round(toSX((bi + 1) * L2));
+        const y0 = Math.round(toSY(bj * L2)), y1 = Math.round(toSY((bj + 1) * L2));
         ctx.drawImage(kan, x0, y0, x1 - x0, y1 - y0);
     }
+    pangkasBlok(batasCache);
 }
 
 function gambarKisi(g = ctx) {
@@ -2102,7 +2135,7 @@ function sigTampilan(now) {
 function loop(now) {
     if (UKUR_AKTIF) gambarUkur(now);
     ukurTick++;
-    const animasi = (!!holoAlat && now <= holoSampai && aksi !== 'tempat') || blokTertunda;
+    const animasi = (!!holoAlat && now <= holoSampai && aksi !== 'tempat') || blokTertunda || ovTertunda;
     const sig = sigTampilan(now);
     if (animasi || sig !== sigGambar) {
         sigGambar = sig;
