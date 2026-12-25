@@ -59,7 +59,8 @@ const POIN_K=KELAS.map(k=>k.poin);
 
 // [RENDER]
 const BAKE_KM_PER_PX=8,BAKE_PX=Math.round(DUNIA_W/BAKE_KM_PER_PX),BAKE_JEDA_MS=400;
-const ALPHA_PUSAT=0.42,ALPHA_TEPI=0.06,NETRAL_ALPHA=0.05,REDUP_LAIN=0.2;
+// Transparansi isi sektor: wilayah dalam (semua tetangga satu faksi) padat dan rata, perbatasan sedikit lebih terang
+const ALPHA_DALAM=0.30,ALPHA_BATAS=0.42,NETRAL_ALPHA=0.05,REDUP_LAIN=0.2;
 const ALPHA_JALUR=0.20,ALPHA_JALUR_LINTAS=0.40,JALUR_MULAI_ZOOM=0.25,JALUR_PENUH_ZOOM=0.6;
 const SKALA_MIN=0.2,SKALA_MAX=12,SKALA_LANGKAH=1.25,SKALA_FADE_MULAI=0.6,SKALA_FADE_SELESAI=1.0;
 const MARGIN_PX=110,RUBBER_FAKTOR=0.35,PEGAS_K=50,PEGAS_D=14,GESEK=4,FLING_MAX_PX=1500;
@@ -525,6 +526,9 @@ function setOwner(s,id){
   }
   s.owner=id;
   if(id>0){FAKSI[id].milik.push(s.idx);if(s.stasiun)FAKSI[id].stasiunN++;}
+  // Transparansi sektor ini dan tetangganya ikut berubah (status perbatasan mereka)
+  hitungAlpha(s);
+  for(const q of s.nb)hitungAlpha(sektor[q]);
   bakeKotor=true;
 }
 
@@ -762,6 +766,7 @@ function mulaiDunia(pakaiSimpanan){
     FAKSI.forEach((f,i)=>{if(i>0)heapPush({t:i*LANGKAH,k:'F',f});});
     logKejadian('Dunia baru dibuat');
   }else logKejadian('Simpanan dimuat');
+  hitungAlphaSemua();
   if(pesanSimpanan)logKejadian(pesanSimpanan);
   bangunJalur();
   bakeWilayah();bakeKotor=false;lastBake=performance.now();
@@ -990,11 +995,14 @@ function jalurPoli(poli){
   for(let k=1;k<poli.length;k++){v=simpul[poli[k]];ctx.lineTo(toSX(v.x),toSY(v.y));}
   ctx.closePath();
 }
-function sektorAlpha(s){
-  if(s.owner===0)return NETRAL_ALPHA;
-  const f=FAKSI[s.owner],m=sektor[f.markas],d=Math.hypot(s.x-m.x,s.y-m.y);
-  return ALPHA_TEPI+(ALPHA_PUSAT-ALPHA_TEPI)*Math.max(0,1-d/f.radius);
+// Transparansi dihitung sekali saat kepemilikan berubah, bukan setiap frame
+function hitungAlpha(s){
+  if(s.owner===0){s.alpha=NETRAL_ALPHA;return;}
+  const dalam=s.nb.every(q=>sektor[q].owner===s.owner);
+  s.alpha=dalam?ALPHA_DALAM:ALPHA_BATAS;
 }
+function hitungAlphaSemua(){for(const s of sektor)hitungAlpha(s);}
+function sektorAlpha(s){return s.alpha;}
 function bakeWilayah(){
   if(bakeCanvas.width!==BAKE_PX){bakeCanvas.width=BAKE_PX;bakeCanvas.height=BAKE_PX;}
   bakeCtx.clearRect(0,0,BAKE_PX,BAKE_PX);
@@ -1043,20 +1051,32 @@ function strokeSimpul(list){
   for(const e of list){const a=simpul[e.a],b=simpul[e.b];ctx.moveTo(toSX(a.x),toSY(a.y));ctx.lineTo(toSX(b.x),toSY(b.y));}
   ctx.stroke();
 }
+// Batas dua faksi digambar dengan warna faksi yang lebih terang (netral tidak dipakai bila ada faksi di sisi lain)
+function warnaBatas(o1,o2){
+  if(o1===0)return o2;
+  if(o2===0)return o1;
+  const terang=r=>FAKSI[r].rgb[0]+FAKSI[r].rgb[1]+FAKSI[r].rgb[2];
+  return terang(o1)>=terang(o2)?o1:o2;
+}
 function gambarBatas(){
   arrBiasa.length=0;arrSorot.length=0;
   const v=batasLayar();
+  const perWarna=new Map();   // batas antar faksi, dikelompokkan per warna agar panggilan gambar sedikit
   for(const e of tepiList){
     const a=simpul[e.a],b=simpul[e.b];
     if(Math.max(a.x,b.x)<v.x0||Math.min(a.x,b.x)>v.x1||Math.max(a.y,b.y)<v.y0||Math.min(a.y,b.y)>v.y1)continue;
     if(e.s.length===1){arrBiasa.push(e);continue;}
     const o1=sektor[e.s[0]].owner,o2=sektor[e.s[1]].owner;
     if(o1===o2)continue;
-    if(dipilihFaksi>0&&(o1===dipilihFaksi||o2===dipilihFaksi))arrSorot.push(e);
-    else arrBiasa.push(e);
+    if(dipilihFaksi>0&&(o1===dipilihFaksi||o2===dipilihFaksi)){arrSorot.push(e);continue;}
+    const o=warnaBatas(o1,o2);
+    if(!perWarna.has(o))perWarna.set(o,[]);
+    perWarna.get(o).push(e);
   }
   ctx.lineCap='round';ctx.lineJoin='round';
   ctx.strokeStyle='rgba(255,255,255,0.22)';ctx.lineWidth=0.8;strokeSimpul(arrBiasa);
+  ctx.lineWidth=1.6;
+  for(const [o,list] of perWarna){ctx.strokeStyle=rgbaStr(FAKSI[o].rgb,'0.85');strokeSimpul(list);}
   if(arrSorot.length){ctx.strokeStyle='rgba(253,224,71,0.9)';ctx.lineWidth=1.6;strokeSimpul(arrSorot);}
 }
 function strokeGaris(list){
