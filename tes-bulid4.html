@@ -603,6 +603,97 @@ function cekSisaValid(sisa, impor = false) {
     return true;
 }
 
+// Cek hapus lokal (dipakai hapusDi). R = indeks komponen yang akan dihapus.
+// Hanya tetangga sel yang dihapus yang diperiksa. Hasilnya sama dengan cekSisaValid untuk data yang sudah valid.
+function cekHapusLokal(R) {
+    const tetangga = new Set();
+    const hapusKunci = new Set();
+    for (const idx of R) for (const [i, j] of selAbsolut(comps[idx])) hapusKunci.add(kunci(i, j));
+    for (const idx of R) for (const [i, j] of selAbsolut(comps[idx])) {
+        for (const [di, dj] of DIR4) {
+            const k = kunci(i + di, j + dj);
+            if (!occ.has(k) || hapusKunci.has(k)) continue;
+            const m = occ.get(k);
+            if (!R.has(m)) tetangga.add(m);
+        }
+    }
+    if (T.hubung && !saatImpor) {
+        // Setiap tetangga harus masih terhubung ke bagian permanen. Pencarian berhenti begitu ketemu inti.
+        pastikanHub();
+        const ok = new Set();      // sudah terbukti terhubung ke inti setelah hapus
+        const buntu = new Set();   // sudah dicek dan memang tidak tersambung sejak awal (melayang)
+        for (const s of tetangga) {
+            if (ok.has(s) || buntu.has(s)) continue;
+            const vis = new Set([s]);
+            const q = [s];
+            let sampai = false;
+            while (q.length && !sampai) {
+                const idx = q.pop();
+                const c = comps[idx];
+                if (c.permanen || ok.has(idx)) { sampai = true; break; }
+                for (const [i, j] of selAbsolut(c)) for (const [di, dj] of DIR4) {
+                    const k = kunci(i + di, j + dj);
+                    if (!occ.has(k) || hapusKunci.has(k)) continue;
+                    const m = occ.get(k);
+                    if (R.has(m) || vis.has(m)) continue;
+                    vis.add(m);
+                    q.push(m);
+                }
+            }
+            if (sampai) { for (const x of vis) ok.add(x); continue; }
+            // Bagian ini terlepas dari inti. Tidak boleh kalau tadinya tersambung ke inti.
+            for (const x of vis) if (hubIdx.has(x)) return false;
+            for (const x of vis) buntu.add(x);
+        }
+    }
+    // Aturan hanya bisa dilanggar oleh komponen yang bersentuhan dengan yang dihapus
+    const sisaKomp = comps.filter((_, n) => !R.has(n));
+    const occF = { has: k => occ.has(k) && !hapusKunci.has(k), get: k => occ.get(k) };
+    for (const idx of tetangga) {
+        const c = comps[idx];
+        if (c.permanen || c.visual) continue;
+        const aturan = T.aturan[c.id];
+        if (aturan && aturan(c, occF, sisaKomp)) return false;
+    }
+    return true;
+}
+
+// Menghapus komponen R secara incremental: peta pendudukan, hub, dan indeks blok diremap,
+// tidak dibangun ulang penuh. Hanya cache blok yang menyentuh komponen yang dihapus yang dibuang.
+function hapusKomponen(R) {
+    const peta = new Int32Array(comps.length);
+    let geser = 0;
+    for (let i = 0; i < comps.length; i++) {
+        if (R.has(i)) { geser++; peta[i] = -1; } else peta[i] = i - geser;
+    }
+    for (const idx of R) for (const [i, j] of selAbsolut(comps[idx])) occ.delete(kunci(i, j));
+    for (const [k, v] of occ) occ.set(k, peta[v]);
+    if (!hubKotor) {
+        const hubBaru = new Set();
+        for (const v of hubIdx) if (!R.has(v)) hubBaru.add(peta[v]);
+        hubIdx = hubBaru;
+    }
+    if (!blokPenuhKotor && blokIndex) {
+        const kenaBlok = new Set();
+        for (const idx of R) {
+            const s = sh(comps[idx]);
+            const i0 = Math.floor(comps[idx].ox / BLOK_SEL), i1 = Math.floor((comps[idx].ox + s.w - 1) / BLOK_SEL);
+            const j0 = Math.floor(comps[idx].oy / BLOK_SEL), j1 = Math.floor((comps[idx].oy + s.h - 1) / BLOK_SEL);
+            for (let bi = i0; bi <= i1; bi++) for (let bj = j0; bj <= j1; bj++) kenaBlok.add(kunci(bi, bj));
+        }
+        for (const [k, daftar] of blokIndex) {
+            const baru = [];
+            for (const v of daftar) if (!R.has(v)) baru.push(peta[v]);
+            if (baru.length) blokIndex.set(k, baru); else blokIndex.delete(k);
+        }
+        for (const k of kenaBlok) blokCache.delete(k);
+    }
+    comps = comps.filter((_, n) => !R.has(n));
+    // Peta ringkas dibangun ulang bertahap (lihat gambarOverview)
+    ovPenuhKotor = true;
+    versiComps++;
+}
+
 // Aturan pendorong utama dan samping: di bawah inti, tidak sejajar, maksimal 5 per sisi
 function sisiPendorong(x, icx) {
     const s = sh(x);
@@ -831,15 +922,15 @@ function hapusDi(i, j) {
     if (idx === undefined) return;
     const c = comps[idx];
     if (c.permanen) return;
-    const ikut = c.gid != null ? comps.filter(x => x.gid === c.gid) : [c];
-    const sisa = comps.filter(x => !ikut.includes(x));
-    if (!cekSisaValid(sisa)) {
+    const R = new Set();
+    if (c.gid != null) comps.forEach((x, n) => { if (x.gid === c.gid) R.add(n); });
+    else R.add(idx);
+    if (!cekHapusLokal(R)) {
         tampilPesan('Tidak bisa dihapus: ada bagian yang jadi menggantung');
         return;
     }
     if (!sudahSnap) { simpan(); sudahSnap = true; }
-    comps = sisa;
-    bangunOcc();
+    hapusKomponen(R);
 }
 
 // Garis antar sel supaya hapus cepat tidak meninggalkan sel
