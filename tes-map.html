@@ -827,6 +827,66 @@ function tombolKanan(){
   ];
 }
 function tombolReset(){return{id:'reset',x:canvas.width-86,y:48,w:76,h:28,t:'RESET'};}
+function tombolJson(){return{id:'json',x:canvas.width-106,y:84,w:96,h:28,t:'SALIN JSON'};}
+
+// Ringkasan kemajuan simulasi sebagai JSON yang mudah dibaca: hari, status faksi, dan peta pemilik sektor (grid GRID_N x GRID_N).
+// Tidak menyimpan antrean kejadian atau keadaan internal. Melanjutkan simulasi tetap lewat simpanan otomatis.
+function ringkasJson(){
+  const hari=+(tSim/MENIT_PER_HARI).toFixed(1);
+  const faksi=FAKSI.slice(1).map(f=>({
+    id:f.id,nama:f.nama,tipe:f.sifat.tipe,hidup:f.hidup,
+    sektor:sektor.filter(s=>s.owner===f.id).length,
+    poin:Math.round(f.poin)
+  }));
+  const peta=[];
+  for(let gj=0;gj<GRID_N;gj++){
+    const baris=[];
+    for(let gi=0;gi<GRID_N;gi++){
+      const i=seedAt[gi+gj*GRID_N];
+      baris.push(i>=0?String(sektor[i].owner).padStart(2,' '):' .');
+    }
+    peta.push(baris.join(' '));
+  }
+  return JSON.stringify({
+    hari,
+    faksiHidup:faksi.filter(f=>f.hidup).length,
+    sektorDimiliki:sektor.filter(s=>s.owner>0).length,
+    sektorTotal:sektor.length,
+    faksi,
+    peta
+  },null,1);
+}
+
+// Salin ringkasan kemajuan sebagai teks JSON.
+// Kalau clipboard tidak tersedia (misalnya HP tanpa izin), teks ditampilkan di kotak yang bisa disalin manual.
+function salinJson(){
+  let teks='';
+  try{teks=ringkasJson();}
+  catch(e){window.alert('Gagal membuat JSON: '+e.message);return;}
+  const tampilkanKotak=()=>{
+    const wadah=document.createElement('div');
+    wadah.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.85);z-index:99;display:flex;flex-direction:column;padding:12px;box-sizing:border-box';
+    const info=document.createElement('div');
+    info.style.cssText='color:#fde68a;font:13px monospace;margin-bottom:8px';
+    info.textContent='Tekan "Pilih semua" lalu salin. Ukuran: '+teks.length+' karakter';
+    const area=document.createElement('textarea');
+    area.value=teks;area.readOnly=true;
+    area.style.cssText='flex:1;width:100%;background:#000;color:#e5e7eb;font:11px monospace;border:2px solid #fde68a;box-sizing:border-box';
+    const baris=document.createElement('div');
+    baris.style.cssText='display:flex;gap:8px;margin-top:8px';
+    const tombol=(label,fn)=>{const t=document.createElement('button');t.textContent=label;t.style.cssText='flex:1;padding:10px;background:#000;color:#fde68a;border:2px solid #fde68a;font:14px monospace';t.onclick=fn;return t;};
+    baris.appendChild(tombol('Pilih semua',()=>{area.focus();area.select();}));
+    baris.appendChild(tombol('Tutup',()=>wadah.remove()));
+    wadah.append(info,area,baris);
+    document.body.appendChild(wadah);
+    area.focus();area.select();
+  };
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(teks)
+      .then(()=>window.alert('JSON tersalin ke clipboard ('+teks.length+' karakter).'))
+      .catch(()=>tampilkanKotak());
+  }else tampilkanKotak();
+}
 function tombolSpeedAt(i){return{id:'speed'+i,x:8+i*62,y:canvas.height-40,w:56,h:30,t:LABEL_SPEED[i]};}
 function didalamPoli(poli,x,y){
   let dalam=false;
@@ -854,6 +914,7 @@ function tap(p){
     kamera.x=0;kamera.y=0;kamera.skala=SKALA_MIN;vel.x=0;vel.y=0;
     dipilih=-1;dipilihFaksi=-1;return minta();
   }
+  if(dalamKotak(p,tombolJson())){salinJson();return minta();}
   if(dalamKotak(p,tombolReset())){
     if(window.confirm('Mulai ulang dari awal? Simpanan akan dihapus.')){
       try{localStorage.removeItem(KUNCI_SIMPAN);}catch(e){}
@@ -1190,6 +1251,7 @@ function gambar(){
   gambarMarkas();gambarArmada();gambarPanel();gambarInfo();
   for(const b of tombolKanan())gambarTombol(b,false);
   gambarTombol(tombolReset(),false);
+  gambarTombol(tombolJson(),false);
   for(let i=0;i<LABEL_SPEED.length;i++)gambarTombol(tombolSpeedAt(i),i===speedIdx);
 }
 
