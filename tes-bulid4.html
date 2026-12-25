@@ -2066,6 +2066,12 @@ function gambarUkur(now) {
         const baris = [
             `fps ${(ukurTick / detik).toFixed(1)}  gambar/s ${(ukurFrame.n / detik).toFixed(1)}  frame rata ${(ukurFrame.total / Math.max(1, ukurFrame.n)).toFixed(1)} ms  maks ${ukurFrame.maks.toFixed(1)} ms`
         ];
+        // Pemakaian memori cache blok (perkiraan: 4 byte per piksel) dan peta ringkas
+        let blokAda = 0;
+        for (const v of blokCache.values()) if (v) blokAda++;
+        const mbBlok = blokAda * Math.pow(BLOK_SEL * C * SKALA_BLOK, 2) * 4 / 1048576;
+        const mbOv = ovCanvas ? Math.pow(AREA * OV_PX_PER_SEL, 2) * 4 / 1048576 : 0;
+        baris.push(`blok cache: ${blokAda} (${mbBlok.toFixed(1)} MB)  peta ringkas: ${mbOv.toFixed(1)} MB`);
         for (const nama of UKUR_NAMA) {
             const e = ukurData[nama];
             if (!e) continue;
