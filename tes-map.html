@@ -17,9 +17,9 @@ body,html{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 // ==========================================
 // 1. KONFIGURASI
 // ==========================================
-const VERSI='v18';
-const KUNCI_SIMPAN='peta-antar-sektor-v18';
-const VERSI_SIMPAN=18;
+const VERSI='v19';
+const KUNCI_SIMPAN='peta-antar-sektor-v19';
+const VERSI_SIMPAN=19;
 const SIMPAN_JEDA_MS=30000;
 const SIMPAN_MAKS_CHAR=4500000;
 
@@ -31,9 +31,9 @@ const SEED=979,DUNIA_HALF=2500,DUNIA_W=5000,GRID_N=78,CELL_KM=DUNIA_W/GRID_N;
 const JITTER_SEL=0.4,JITTER_KM=6,JITTER_SKALA=14,WINDOW_SEL=3;
 
 // [DATA] Faksi
-const FAKSI_RASIO=0.05;               // 5% dari jumlah sektor (±304 faksi)
-const SPAWN_RADIUS_KM=2100,SPAWN_JARAK_MIN_KM=120;
-const POIN_AWAL=2,MARKAS_AWAL_FREGAT=4;
+const JUMLAH_FAKSI=24;                // jumlah tetap di awal; faksi hanya bisa berkurang (runtuh), tidak bertambah
+const SPAWN_RADIUS_KM=2100,SPAWN_JARAK_SEKTOR=8,SPAWN_JARAK_MIN_KM=SPAWN_JARAK_SEKTOR*CELL_KM; // jarak minimal antar pusat faksi = 8 sektor (±513 km)
+const POIN_AWAL=24,MARKAS_AWAL_FREGAT=4;   // poin awal dinaikkan 12 kali lipat (2 → 24)
 const PERTAHANAN_MIN=0.5;
 
 // [LOGIKA] Ekonomi dan perang
@@ -279,12 +279,25 @@ const ARKETIPE=[
 ];
 
 function bangunFaksi(){
-  const N=Math.round(sektor.length*FAKSI_RASIO),rnd=mulberry32(SEED+3),titik=[];
-  let minD=SPAWN_JARAK_MIN_KM,pc=0;
+  const N=JUMLAH_FAKSI,rnd=mulberry32(SEED+3),titik=[];
+  const minD=SPAWN_JARAK_MIN_KM;
+  let pc=0;
   while(titik.length<N){
-    pc++;if(pc>300000){minD*=0.9;pc=0;}
-    const i=Math.floor(rnd()*sektor.length),s=sektor[i];
-    if(Math.hypot(s.x,s.y)>SPAWN_RADIUS_KM)continue;
+    pc++;
+    // Jarak minimum tidak diturunkan diam-diam. Kalau tidak ketemu, tampilkan galat.
+    if(pc>300000){galat=1;galatPesan=`Tidak bisa menempatkan ${N} faksi dengan jarak ${SPAWN_JARAK_SEKTOR} sektor`;break;}
+    // Titik acak dalam lingkaran (sudut acak, jarak dengan akar acak supaya merata per luas),
+    // lalu dicocokkan ke sektor terdekat yang belum dipakai. Tidak mengikuti pola grid.
+    const sudut=rnd()*Math.PI*2, r=SPAWN_RADIUS_KM*Math.sqrt(rnd());
+    const tx=r*Math.cos(sudut), ty=r*Math.sin(sudut);
+    let i=-1,terdekat=Infinity;
+    for(let q=0;q<sektor.length;q++){
+      if(titik.includes(q))continue;
+      const d=Math.hypot(sektor[q].x-tx,sektor[q].y-ty);
+      if(d<terdekat){terdekat=d;i=q;}
+    }
+    if(i<0)continue;
+    const s=sektor[i];
     if(titik.some(t=>Math.hypot(sektor[t].x-s.x,sektor[t].y-s.y)<minD))continue;
     titik.push(i);
   }
@@ -319,7 +332,11 @@ function kelasTotal(f){
 const nilaiTotal=f=>poinArr(kelasTotal(f));
 function dikirimPoin(f){return f.misi.filter(m=>m.state!=='parkir').reduce((a,m)=>a+poinArr(m.pasukan),0);}
 function bisaKirim(f){return Math.max(0,nilaiTotal(f)*(1-CADANGAN)-dikirimPoin(f));}
-function maksMisi(f){return 2+Math.round(3*f.sifat.agresi);}
+// Pengali efek agresi: 2 = faksi 2x lebih agresif (hanya efeknya, nilai sifat dan tampilan tidak berubah)
+const PENGALI_AGRESI=2;
+const SUMBER_MIN_PORSI=0.2;   // sumber pasukan minimal 20% dari estimasi butuh agar ikut serangan
+function agresiEfek(f){return f.sifat.agresi*PENGALI_AGRESI;}
+function maksMisi(f){return 2+Math.round(3*agresiEfek(f));}
 
 function pertahanan(s){
   const nilai=s.owner===0?1+2*s.medan:poinArr(s.g)*BONUS_BERTAHAN;
@@ -430,7 +447,7 @@ function departHop(m,t){
 // 9. EKONOMI, GALANGAN, SERANG
 // ==========================================
 function pilihKelas(f){
-  const a=f.sifat.agresi,h=f.sifat.hati,e=f.sifat.ekonomi;
+  const a=agresiEfek(f),h=f.sifat.hati,e=f.sifat.ekonomi;
   const w=[1+2*a,0.5+a,0.3+1.5*h,0.05+h*e];
   const tot=w.reduce((x,y)=>x+y,0);
   let r=rngSim.f()*tot,k=0;
@@ -444,10 +461,12 @@ function rencanaSerang(f,n,butuh,sisa){
   const rute=cariRute(n,f);
   const sumber=[...rute.entries()].sort((a,b)=>poinArr(garnisunBebas(sektor[b[0]]))-poinArr(garnisunBebas(sektor[a[0]])));
   const rencana=[];let kumpul=0;
+  // Seluruh pasukan yang tersedia (sisa) ikut dikirim, bukan hanya sebatas estimasi butuh.
+  // butuh tetap dipakai sebagai syarat minimal: rencana ditolak kalau totalnya belum mencapai butuh.
   for(const[o,path]of sumber){
-    if(kumpul>=butuh)break;
-    const amt=Math.min(butuh-kumpul,sisa-kumpul,poinArr(garnisunBebas(sektor[o]))*0.9);
-    if(amt<=0)continue;
+    const amt=Math.min(sisa-kumpul,poinArr(garnisunBebas(sektor[o]))*0.9);
+    // Sumber yang kontribusinya kecil tidak ikut: misi kecil hampir pasti kalah dan membuang pasukan
+    if(amt<=0||amt<SUMBER_MIN_PORSI*butuh)continue;
     rencana.push({o,path,amt});kumpul+=amt;
   }
   return(kumpul>=butuh-1e-9&&rencana.length>0)?rencana:null;
@@ -479,7 +498,7 @@ function pilihSasaran(f,t){
     const butuh=estimasi(f,ns)*(ns.owner===0?MARGIN_NETRAL:MARGIN_SERANG);
     const bers=ns.nb.filter(q=>sektor[q].owner===f.id).length;
     const nilai=(0.5+ns.medan+(ns.stasiun?0.5:0))*(ns.owner===0?1+f.sifat.perluasan:1)*(1+0.2*bers*f.sifat.perluasan);
-    const pengali=ns.owner===0?1+f.sifat.ekspansi:0.5+f.sifat.agresi;
+    const pengali=ns.owner===0?1+f.sifat.ekspansi:0.5+agresiEfek(f);
     calon.push({n,butuh,skor:nilai*pengali/butuh*(0.9+0.2*rngSim.f())});
   }
   calon.sort((a,b)=>b.skor-a.skor);
