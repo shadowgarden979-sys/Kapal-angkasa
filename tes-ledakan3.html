@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Tes Ledakan</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font:13px monospace;color:#fde68a}
+canvas#kanvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#info{position:fixed;left:8px;top:8px;background:rgba(0,0,0,0.7);padding:6px 8px;border:1px solid #fde68a;white-space:pre;border-radius:4px}
+#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;padding:8px;background:rgba(0,0,0,0.7)}
+button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;border-radius:4px;min-height:44px;cursor:pointer}
+label{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,0.7);padding:4px 8px;border:1px solid #fde68a;border-radius:4px;min-height:44px}
+input[type=range]{width:110px}
+select{font:13px monospace;color:#fde68a;background:#07080d;border:1px solid #fde68a;min-height:36px}
+</style>
+</head>
+<body>
+<canvas id="kanvas"></canvas>
+<div id="info">memuat...</div>
+<div id="bilah">
+  <button id="b-jeda">Jeda</button>
+  <button id="b-ulang">Ulang</button>
+  <button id="b-hapus">Hapus semua</button>
+  <label>FPS <input id="r-fps" type="range" min="4" max="60" value="24"><span id="v-fps">24</span></label>
+  <label>Ukuran <input id="r-ukur" type="range" min="40" max="400" value="160"><span id="v-ukur">160</span></label>
+  <label>Mode <select id="s-mode"><option value="normal">Normal</option><option value="tambah">Tambah</option></select></label>
+  <label><input id="c-loop" type="checkbox" checked> Loop</label>
+</div>
+
+<script>
+// ===== KONFIGURASI SHEET (diukur dari ledakan-sheet.png 2000x2000) =====
+const SHEET_SRC = 'ledakan-sheet.png';
+const KOLOM = 8;          // frame per baris
+const BARIS = 6;          // baris frame yang berisi ledakan
+const SEL = 250;          // ukuran satu sel frame (px)
+const DARI_Y = 250;       // baris pertama berada di y=250 (baris 0 kosong)
+const JUMLAH = KOLOM * BARIS;
+
+// ===== STATE =====
+const kanvas = document.getElementById('kanvas');
+const ctx = kanvas.getContext('2d');
+const info = document.getElementById('info');
+const img = new Image();
+let siap = false, galat = '';
+let letusan = [];        // daftar ledakan aktif
+let jeda = false;
+let fps = 24;
+let ukuran = 160;
+let mode = 'normal';
+let loop = true;
+let terakhir = performance.now();
+let dpr = 1;
+
+function ukurKanvas() {
+  dpr = window.devicePixelRatio || 1;
+  kanvas.width = Math.round(innerWidth * dpr);
+  kanvas.height = Math.round(innerHeight * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+// Potong frame ke-i dari sheet: kolom = i % KOLOM, baris = floor(i / KOLOM)
+function potongFrame(i) {
+  const kol = i % KOLOM;
+  const bar = Math.floor(i / KOLOM);
+  return { sx: kol * SEL, sy: DARI_Y + bar * SEL, sw: SEL, sh: SEL };
+}
+
+function gambarEfek(e) {
+  const f = Math.floor(e.t);
+  if (f >= JUMLAH) return;
+  const p = potongFrame(f);
+  const s = e.ukuran;
+  ctx.globalCompositeOperation = e.mode === 'tambah' ? 'lighter' : 'source-over';
+  ctx.drawImage(img, p.sx, p.sy, p.sw, p.sh, e.x - s / 2, e.y - s / 2, s, s);
+}
+
+function tambahLetusan(x, y) {
+  letusan.push({ x, y, t: 0, ukuran, mode, loop });
+}
+
+function majuWaktu(dt) {
+  const langkah = fps * dt;
+  for (let i = letusan.length - 1; i >= 0; i--) {
+    const e = letusan[i];
+    e.t += langkah;
+    if (e.t >= JUMLAH) {
+      if (e.loop) e.t = e.t % JUMLAH;
+      else letusan.splice(i, 1);
+    }
+  }
+}
+
+function gambar() {
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#07080d';
+  ctx.fillRect(0, 0, innerWidth, innerHeight);
+  if (!siap) return;
+  for (const e of letusan) gambarEfek(e);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function perbaruiInfo(sekarang) {
+  if (galat) { info.textContent = 'GALAT: ' + galat; return; }
+  if (!siap) { info.textContent = 'memuat sheet...'; return; }
+  const frameTerakhir = letusan.length ? Math.floor(letusan[letusan.length - 1].t) : 0;
+  info.textContent =
+    `Ledakan aktif : ${letusan.length}\n` +
+    `Frame terakhir: ${frameTerakhir} / ${JUMLAH - 1}\n` +
+    `FPS          : ${fps}  ${jeda ? '(JEDA)' : ''}\n` +
+    `Sheet        : ${KOLOM}x${BARIS} frame, sel ${SEL}px`;
+}
+
+function loopUtama(sekarang) {
+  const dt = Math.min((sekarang - terakhir) / 1000, 0.1);
+  terakhir = sekarang;
+  if (!jeda) majuWaktu(dt);
+  gambar();
+  perbaruiInfo(sekarang);
+  requestAnimationFrame(loopUtama);
+}
+
+// ===== INPUT =====
+kanvas.addEventListener('pointerdown', (ev) => {
+  if (!siap) return;
+  tambahLetusan(ev.clientX, ev.clientY);
+});
+
+document.getElementById('b-jeda').onclick = (ev) => {
+  jeda = !jeda;
+  ev.target.textContent = jeda ? 'Main' : 'Jeda';
+};
+document.getElementById('b-ulang').onclick = () => {
+  for (const e of letusan) e.t = 0;
+};
+document.getElementById('b-hapus').onclick = () => {
+  letusan = [];
+};
+document.getElementById('r-fps').oninput = (ev) => {
+  fps = +ev.target.value;
+  document.getElementById('v-fps').textContent = fps;
+};
+document.getElementById('r-ukur').oninput = (ev) => {
+  ukuran = +ev.target.value;
+  document.getElementById('v-ukur').textContent = ukuran;
+};
+document.getElementById('s-mode').onchange = (ev) => {
+  mode = ev.target.value;
+};
+document.getElementById('c-loop').onchange = (ev) => {
+  loop = ev.target.checked;
+  for (const e of letusan) e.loop = loop;
+};
+
+window.addEventListener('resize', ukurKanvas);
+
+// ===== MULAI =====
+ukurKanvas();
+img.onload = () => {
+  if (img.naturalWidth < KOLOM * SEL || img.naturalHeight < (DARI_Y + BARIS * SEL)) {
+    galat = `ukuran sheet ${img.naturalWidth}x${img.naturalHeight} tidak sesuai konfigurasi`;
+  }
+  siap = true;
+};
+img.onerror = () => { galat = 'gagal memuat ' + SHEET_SRC; };
+img.src = SHEET_SRC;
+requestAnimationFrame(loopUtama);
+</script>
+</body>
+</html>
