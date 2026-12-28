@@ -12,7 +12,7 @@ canvas#kanvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-
 #bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;padding:8px;background:rgba(0,0,0,0.7)}
 button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;border-radius:4px;min-height:44px;cursor:pointer}
 label{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,0.7);padding:4px 8px;border:1px solid #fde68a;border-radius:4px;min-height:44px}
-input[type=range]{width:110px}
+input[type=range]{width:100px}
 select{font:13px monospace;color:#fde68a;background:#07080d;border:1px solid #fde68a;min-height:36px}
 </style>
 </head>
@@ -27,6 +27,10 @@ select{font:13px monospace;color:#fde68a;background:#07080d;border:1px solid #fd
   <label>Ukuran <input id="r-ukur" type="range" min="40" max="400" value="160"><span id="v-ukur">160</span></label>
   <label>Mode <select id="s-mode"><option value="normal">Normal</option><option value="tambah">Tambah</option></select></label>
   <label><input id="c-loop" type="checkbox" checked> Loop</label>
+  <label><input id="c-cincin" type="checkbox" checked> Cincin</label>
+  <label>Durasi <input id="r-durasi" type="range" min="200" max="1500" step="50" value="600"><span id="v-durasi">600</span>ms</label>
+  <label>Lonjakan <input id="r-lonjak" type="range" min="0" max="3" step="0.05" value="1.2"><span id="v-lonjak">1.20</span></label>
+  <label>Bintang <input id="c-bintang" type="checkbox" checked></label>
 </div>
 
 <script>
@@ -44,14 +48,30 @@ const ctx = kanvas.getContext('2d');
 const info = document.getElementById('info');
 const img = new Image();
 let siap = false, galat = '';
-let letusan = [];        // daftar ledakan aktif
+let letusan = [];         // ledakan sprite aktif
+let gelombang = [];       // cincin gelombang kejut aktif
 let jeda = false;
 let fps = 24;
 let ukuran = 160;
 let mode = 'normal';
 let loop = true;
+let cincinAktif = true;
+let durasi = 600;         // ms
+let lonjak = 1.2;         // kekuatan overshoot (parameter s pada easeOutBack)
+let tampilBintang = true;
 let terakhir = performance.now();
 let dpr = 1;
+
+// Bintang statis dengan seed tetap, agar tampilan konsisten antar sesi
+let bintang = [];
+function acakSeed(s) { return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function buatBintang() {
+  const rnd = acakSeed(979);
+  bintang = [];
+  for (let i = 0; i < 220; i++) {
+    bintang.push({ x: rnd(), y: rnd(), r: 0.4 + rnd() * 1.2, a: 0.25 + rnd() * 0.6 });
+  }
+}
 
 function ukurKanvas() {
   dpr = window.devicePixelRatio || 1;
@@ -67,6 +87,13 @@ function potongFrame(i) {
   return { sx: kol * SEL, sy: DARI_Y + bar * SEL, sw: SEL, sh: SEL };
 }
 
+// easeOutBack dengan parameter s: melewati 1 lalu kembali (efek dorong-tarik)
+function easeOutBack(p, s) {
+  const c3 = s + 1;
+  const q = p - 1;
+  return 1 + c3 * q * q * q + s * q * q;
+}
+
 function gambarEfek(e) {
   const f = Math.floor(e.t);
   if (f >= JUMLAH) return;
@@ -76,8 +103,38 @@ function gambarEfek(e) {
   ctx.drawImage(img, p.sx, p.sy, p.sw, p.sh, e.x - s / 2, e.y - s / 2, s, s);
 }
 
+// Cincin gelombang kejut: radius overshoot, alpha memudar, beberapa lapis cahaya
+function gambarGelombang(g, sekarang) {
+  const p = Math.min((sekarang - g.mulai) / g.durasi, 1);
+  if (p >= 1) return false;
+  const r = g.maks * Math.max(easeOutBack(p, g.s), 0);
+  const a = Math.pow(1 - p, 1.5);
+  if (r < 1 || a < 0.01) return true;
+
+  ctx.globalCompositeOperation = 'lighter';
+  // Lapis luar lebar dan redup (kesan cahaya menyebar)
+  ctx.lineWidth = Math.max(10, r * 0.08);
+  ctx.strokeStyle = `rgba(255,190,110,${(a * 0.18).toFixed(3)})`;
+  ctx.beginPath(); ctx.arc(g.x, g.y, r, 0, Math.PI * 2); ctx.stroke();
+  // Lapis inti yang tipis dan terang
+  ctx.lineWidth = Math.max(1.5, r * 0.02);
+  ctx.strokeStyle = `rgba(255,240,210,${(a * 0.9).toFixed(3)})`;
+  ctx.beginPath(); ctx.arc(g.x, g.y, r, 0, Math.PI * 2); ctx.stroke();
+  // Pergeseran kecil ke kiri-kanan untuk kesan pemisahan warna (chromatic)
+  const geser = 1.5 * a;
+  ctx.strokeStyle = `rgba(120,220,255,${(a * 0.35).toFixed(3)})`;
+  ctx.beginPath(); ctx.arc(g.x - geser, g.y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = `rgba(255,90,90,${(a * 0.35).toFixed(3)})`;
+  ctx.beginPath(); ctx.arc(g.x + geser, g.y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+  return true;
+}
+
 function tambahLetusan(x, y) {
   letusan.push({ x, y, t: 0, ukuran, mode, loop });
+  if (cincinAktif) {
+    gelombang.push({ x, y, mulai: performance.now(), durasi, s: lonjak, maks: ukuran * 0.9 });
+  }
 }
 
 function majuWaktu(dt) {
@@ -92,32 +149,45 @@ function majuWaktu(dt) {
   }
 }
 
-function gambar() {
+function gambar(sekarang) {
   ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = '#07080d';
   ctx.fillRect(0, 0, innerWidth, innerHeight);
+  if (tampilBintang) {
+    ctx.fillStyle = '#ffffff';
+    for (const b of bintang) {
+      ctx.globalAlpha = b.a;
+      ctx.beginPath();
+      ctx.arc(b.x * innerWidth, b.y * innerHeight, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
   if (!siap) return;
+  // Gelombang dibuat di bawah sprite supaya inti ledakan tetap di atas
+  gelombang = gelombang.filter(g => gambarGelombang(g, sekarang));
   for (const e of letusan) gambarEfek(e);
   ctx.globalCompositeOperation = 'source-over';
 }
 
-function perbaruiInfo(sekarang) {
+function perbaruiInfo() {
   if (galat) { info.textContent = 'GALAT: ' + galat; return; }
   if (!siap) { info.textContent = 'memuat sheet...'; return; }
   const frameTerakhir = letusan.length ? Math.floor(letusan[letusan.length - 1].t) : 0;
   info.textContent =
     `Ledakan aktif : ${letusan.length}\n` +
+    `Cincin aktif  : ${gelombang.length}\n` +
     `Frame terakhir: ${frameTerakhir} / ${JUMLAH - 1}\n` +
-    `FPS          : ${fps}  ${jeda ? '(JEDA)' : ''}\n` +
-    `Sheet        : ${KOLOM}x${BARIS} frame, sel ${SEL}px`;
+    `FPS           : ${fps}  ${jeda ? '(JEDA)' : ''}\n` +
+    `Lonjakan s    : ${lonjak.toFixed(2)}`;
 }
 
 function loopUtama(sekarang) {
   const dt = Math.min((sekarang - terakhir) / 1000, 0.1);
   terakhir = sekarang;
   if (!jeda) majuWaktu(dt);
-  gambar();
-  perbaruiInfo(sekarang);
+  gambar(sekarang);
+  perbaruiInfo();
   requestAnimationFrame(loopUtama);
 }
 
@@ -133,9 +203,11 @@ document.getElementById('b-jeda').onclick = (ev) => {
 };
 document.getElementById('b-ulang').onclick = () => {
   for (const e of letusan) e.t = 0;
+  gelombang = [];
 };
 document.getElementById('b-hapus').onclick = () => {
   letusan = [];
+  gelombang = [];
 };
 document.getElementById('r-fps').oninput = (ev) => {
   fps = +ev.target.value;
@@ -152,11 +224,27 @@ document.getElementById('c-loop').onchange = (ev) => {
   loop = ev.target.checked;
   for (const e of letusan) e.loop = loop;
 };
+document.getElementById('c-cincin').onchange = (ev) => {
+  cincinAktif = ev.target.checked;
+  if (!cincinAktif) gelombang = [];
+};
+document.getElementById('r-durasi').oninput = (ev) => {
+  durasi = +ev.target.value;
+  document.getElementById('v-durasi').textContent = durasi;
+};
+document.getElementById('r-lonjak').oninput = (ev) => {
+  lonjak = +ev.target.value;
+  document.getElementById('v-lonjak').textContent = lonjak.toFixed(2);
+};
+document.getElementById('c-bintang').onchange = (ev) => {
+  tampilBintang = ev.target.checked;
+};
 
 window.addEventListener('resize', ukurKanvas);
 
 // ===== MULAI =====
 ukurKanvas();
+buatBintang();
 img.onload = () => {
   if (img.naturalWidth < KOLOM * SEL || img.naturalHeight < (DARI_Y + BARIS * SEL)) {
     galat = `ukuran sheet ${img.naturalWidth}x${img.naturalHeight} tidak sesuai konfigurasi`;
