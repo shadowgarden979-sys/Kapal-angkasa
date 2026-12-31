@@ -6,13 +6,13 @@
 // ==========================================
 const C = 16;                          // 1 sel = 16 px = 16 m
 const AREA_DEF = 70;
-const KG_SEL = 1000;                   // 1 sel = 1000 kg (massa disimpan dalam kg)
+const KG_SEL = 256000;                  // 1 sel = 256 ton (1 px = 1 m, sel 16x16 m = 256 m2 x 1 ton/m2)
 const HAMBAT = 0.01;                   // hambatan linear, per detik
 const HAMBAT_PUTAR = 0.01;             // hambatan putar, per detik
 const V_E = 3000;                      // kecepatan semburan, m/s
-const DAYA_SEL = 2e9;                  // daya per sel inti, W
-const GAYA_UTAMA = 1e6;                // N per pendorong utama
-const GAYA_SAMPING = 167000;           // N per pendorong samping
+const DAYA_SEL = 5.12e11;               // daya per sel inti, W (256 x 2e9, ikut skala massa)
+const GAYA_UTAMA = 2.56e8;              // N per pendorong utama (256 x 1e6, ikut skala massa)
+const GAYA_SAMPING = 42752000;          // N per pendorong samping (256 x 167000, ikut skala massa)
 const KV = 0.2;                        // gain kecepatan saat jalan
 const KV_REM = 1.0;                    // gain kecepatan saat mengerem (lebih kuat)
 const KV_AKHIR = 1.0;                  // gain kecepatan di dekat titik henti
