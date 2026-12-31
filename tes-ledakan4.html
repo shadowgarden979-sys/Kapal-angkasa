@@ -25,8 +25,8 @@ select{font:13px monospace;color:#fde68a;background:#07080d;border:1px solid #fd
   <button id="b-stres">Stres x10</button>
   <label>Sheet <select id="s-sheet">
     <option value="sheet1">Sheet 1 (8x6, 250px)</option>
-    <option value="sheet2">Sheet 2 (6x6, 209px)</option>
-    <option value="sheet2bersih">Sheet 2 bersih</option>
+    <option value="sheet2">Sheet 2 baru (6x6, 512px)</option>
+    <option value="sheet2bersih">Sheet 2 lama bersih (6x6, 209px)</option>
   </select></label>
   <label>Ukuran <input id="r-ukur" type="range" min="40" max="400" value="160"><span id="v-ukur">160</span></label>
   <label>Durasi <input id="r-durasi" type="range" min="200" max="1500" step="50" value="600"><span id="v-durasi">600</span></label>
@@ -39,7 +39,7 @@ select{font:13px monospace;color:#fde68a;background:#07080d;border:1px solid #fd
 // Tiap sheet punya grid sendiri. Sheet 1 diukur sebelumnya; sheet 2 diukur 1254x1254, sel 209 px.
 const SHEETS = {
   sheet1:      { label: 'Sheet 1',       src: 'ledakan-sheet.png',        kolom: 8, baris: 6, sel: 250, dariY: 250, jumlah: 48 },
-  sheet2:      { label: 'Sheet 2',       src: 'ledakan-sheet-2.png',      kolom: 6, baris: 6, sel: 209, dariY: 0,   jumlah: 36 },
+  sheet2:      { label: 'Sheet 2',       src: 'ledakan-sheet-2.png',      kolom: 6, baris: 6, sel: 512, dariY: 0,   jumlah: 36 },
   sheet2bersih:{ label: 'Sheet 2 bersih',src: 'ledakan-sheet-2-bersih.png', kolom: 6, baris: 6, sel: 209, dariY: 0, jumlah: 36 },
 };
 const FPS_ANIM = 24;
