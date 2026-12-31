@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Tes Ledakan WebGL (opt)</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font:13px monospace;color:#fde68a}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#info{position:fixed;left:8px;top:8px;background:rgba(0,0,0,0.7);padding:6px 8px;border:1px solid #fde68a;white-space:pre;border-radius:4px}
+#bilah{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;padding:8px;background:rgba(0,0,0,0.7)}
+button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;border-radius:4px;min-height:44px;cursor:pointer}
+label{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,0.7);padding:4px 8px;border:1px solid #fde68a;border-radius:4px;min-height:44px}
+input[type=range]{width:90px}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="info">memuat...</div>
+<div id="bilah">
+  <button id="b-ulang">Ulang</button>
+  <button id="b-hapus">Hapus semua</button>
+  <button id="b-stres">Stres x10</button>
+  <label>Ukuran <input id="r-ukur" type="range" min="40" max="400" value="160"><span id="v-ukur">160</span></label>
+  <label>Durasi <input id="r-durasi" type="range" min="200" max="1500" step="50" value="600"><span id="v-durasi">600</span></label>
+  <label>Lonjakan <input id="r-lonjak" type="range" min="0" max="3" step="0.05" value="1.2"><span id="v-lonjak">1.20</span></label>
+  <label>Distorsi <input id="r-distorsi" type="range" min="0" max="40" value="18"><span id="v-distorsi">18</span></label>
+</div>
+
+<script>
+// ===== KONFIGURASI =====
+const SHEET_SRC = 'ledakan-sheet.png';
+const KOLOM = 8, BARIS = 6, SEL = 250, DARI_Y = 250;   // sheet 2000x2000, diukur sebelumnya
+const JUMLAH = KOLOM * BARIS;
+const FPS_ANIM = 24;          // kecepatan animasi frame sprite
+const MAKS_LETUSAN = 64;      // batas ledakan aktif; yang tertua dihentikan bila lewat
+const MAKS_CINCIN = 4;        // batas cincin yang dikirim ke shader
+const SPRITE_MAKS_FISIK = 250;// batas ukuran sprite dalam piksel fisik (sekitar ukuran frame sheet)
+const DPR_MAKS = 2;           // batas resolusi kanvas di HP
+
+// ===== ELEMEN & STATE =====
+const glCv = document.getElementById('gl');
+const info = document.getElementById('info');
+const gl = glCv.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: false });
+const imgSheet = new Image();
+
+let siap = false, galat = '';
+let letusan = [];     // { x, y, t, ukuran }  (CSS px)
+let gelombang = [];   // { x, y, mulai, durasi, s, maks }
+let ukuran = 160, durasi = 600, lonjak = 1.2, distorsi = 18;
+let dpr = 1, W = 0, H = 0, PW = 0, PH = 0;
+let jeda = false;
+let prog = {}, buf = {}, fbo = null, fboTex = null, sheetTex = null, starsTex = null;
+let waktuTahap = { sprite: 0, komposisi: 0, total: 0, sprites: 0, cincin: 0 };
+let frameTerhitung = 0, fpsTampil = 0, fpsMulai = performance.now();
+let terakhir = performance.now();
+let batch = null;      // Float32Array untuk batch sprite (diisi ulang tiap frame)
+const FLOATS_PER_LETUSAN = 6 * 4;
+
+// ===== SHADER =====
+const PRESISI = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif`;
+
+const VS_SPRITE = `
+attribute vec2 aPos;
+attribute vec2 aUV;
+varying vec2 vUV;
+void main(){ gl_Position = vec4(aPos, 0.0, 1.0); vUV = aUV; }`;
+
+const FS_SPRITE = PRESISI + `
+uniform sampler2D uSheet;
+varying vec2 vUV;
+void main(){ gl_FragColor = texture2D(uSheet, vUV); }`;
+
+const VS_PENUH = `
+attribute vec2 aPos;
+void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+// Salin tekstur ke layar/FBO. Koordinat dari gl_FragCoord (y ke atas)
+const FS_SALIN = PRESISI + `
+uniform sampler2D uSumber;
+uniform vec2 uRes;
+void main(){ gl_FragColor = texture2D(uSumber, gl_FragCoord.xy / uRes); }`;
+
+const MAKS_CINCIN_GLSL = MAKS_CINCIN;
+const FS_DISTORSI = PRESISI + `
+uniform sampler2D uSumber;
+uniform vec2 uRes;
+uniform int uN;
+uniform vec3 uRing[${MAKS_CINCIN_GLSL}];
+uniform float uAlpha[${MAKS_CINCIN_GLSL}];
+uniform float uLebar[${MAKS_CINCIN_GLSL}];
+uniform float uKuat;
+void main(){
+  vec2 p = gl_FragCoord.xy;
+  vec2 geser = vec2(0.0);
+  float sorot = 0.0;
+  for (int i = 0; i < ${MAKS_CINCIN_GLSL}; i++) {
+    if (i >= uN) break;
+    vec2 d = p - uRing[i].xy;
+    float jarak = length(d);
+    float x = (jarak - uRing[i].z) / uLebar[i];
+    float pita = exp(-x * x);
+    vec2 arah = jarak > 0.0 ? d / jarak : vec2(0.0);
+    geser += arah * pita * uKuat * uAlpha[i];
+    sorot += pita * uAlpha[i];
+  }
+  vec3 warna = texture2D(uSumber, (p - geser) / uRes).rgb;
+  warna += vec3(1.0, 0.92, 0.8) * sorot * 0.35;
+  gl_FragColor = vec4(warna, 1.0);
+}`;
+
+function buatShader(tipe, sumber) {
+  const s = gl.createShader(tipe);
+  gl.shaderSource(s, sumber);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+
+// Atribut dikunci ke lokasi tetap (aPos=0, aUV=1) agar semua program berbagi layout yang sama
+function buatProgram(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, buatShader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, buatShader(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'aPos');
+  gl.bindAttribLocation(p, 1, 'aUV');
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
+  return p;
+}
+
+// ===== INISIALISASI GL (sekali) =====
+function initGL() {
+  if (!gl) throw new Error('WebGL tidak tersedia di perangkat ini');
+  prog.sprite = buatProgram(VS_SPRITE, FS_SPRITE);
+  prog.salin = buatProgram(VS_PENUH, FS_SALIN);
+  prog.distorsi = buatProgram(VS_PENUH, FS_DISTORSI);
+
+  // Segitiga besar penutup layar (dipakai salin dan distorsi)
+  buf.penuh = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.penuh);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+
+  // Batch sprite: 6 vertex per ledakan, tiap vertex (x, y, u, v). Dialokasikan sekali.
+  buf.sprite = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.sprite);
+  gl.bufferData(gl.ARRAY_BUFFER, MAKS_LETUSAN * FLOATS_PER_LETUSAN * 4, gl.DYNAMIC_DRAW);
+  batch = new Float32Array(MAKS_LETUSAN * FLOATS_PER_LETUSAN);
+
+  // Tekstur sheet dibuat di sini, isinya diunggah saat gambar sudah dimuat (lihat imgSheet.onload)
+  sheetTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, sheetTex);
+  aturParameterTekstur();
+}
+
+function aturParameterTekstur() {
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+
+// Bintang digambar sekali ke kanvas 2D, lalu diunggah sebagai tekstur.
+// Flip Y agar koordinat gl_FragCoord (y ke atas) cocok.
+function buatTeksturBintang() {
+  const c = document.createElement('canvas');
+  c.width = PW; c.height = PH;
+  const c2 = c.getContext('2d');
+  c2.fillStyle = '#07080d';
+  c2.fillRect(0, 0, PW, PH);
+  const rnd = acakSeed(979);
+  c2.fillStyle = '#ffffff';
+  for (let i = 0; i < 220; i++) {
+    const x = rnd(), y = rnd(), r = 0.4 + rnd() * 1.2, a = 0.25 + rnd() * 0.6;
+    c2.globalAlpha = a;
+    c2.beginPath();
+    c2.arc(x * PW, y * PH, r * dpr, 0, Math.PI * 2);
+    c2.fill();
+  }
+  if (!starsTex) starsTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, starsTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  aturParameterTekstur();
+}
+
+// FBO tempat adegan (bintang + sprite) digambar sebelum distorsi
+function buatFBO() {
+  if (fboTex) gl.deleteTexture(fboTex);
+  if (fbo) gl.deleteFramebuffer(fbo);
+  fboTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, fboTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PW, PH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  aturParameterTekstur();
+  fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+function ukurSemua() {
+  dpr = Math.min(window.devicePixelRatio || 1, DPR_MAKS);
+  W = innerWidth; H = innerHeight;
+  PW = Math.round(W * dpr); PH = Math.round(H * dpr);
+  glCv.width = PW; glCv.height = PH;
+  if (!gl || !siap) return;
+  buatFBO();
+  buatTeksturBintang();
+}
+
+// ===== UTIL =====
+function acakSeed(s) { return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function potongFrame(i) {
+  const kol = i % KOLOM, bar = Math.floor(i / KOLOM);
+  return { sx: kol * SEL, sy: DARI_Y + bar * SEL };
+}
+function easeOutBack(p, s) {
+  const c3 = s + 1, q = p - 1;
+  return 1 + c3 * q * q * q + s * q * q;
+}
+function hitungCincin(g, now) {
+  const p = (now - g.mulai) / g.durasi;
+  if (p >= 1) return null;
+  const pc = Math.max(p, 0);
+  const r = g.maks * Math.max(easeOutBack(pc, g.s), 0);
+  const a = Math.pow(1 - pc, 1.5);
+  return { x: g.x, y: g.y, r, a };
+}
+
+// ===== PASS RENDER =====
+function gambarSalin(texSumber, programUbah) {
+  gl.useProgram(prog.salin);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.penuh);
+  gl.enableVertexAttribArray(0);
+  gl.disableVertexAttribArray(1);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, texSumber);
+  gl.uniform1i(gl.getUniformLocation(prog.salin, 'uSumber'), 0);
+  gl.uniform2f(gl.getUniformLocation(prog.salin, 'uRes'), PW, PH);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// Membangun batch: satu quad (2 segitiga) per ledakan aktif
+function bangunBatch() {
+  let n = 0;
+  const skalaUkur = Math.min(ukuran * dpr, SPRITE_MAKS_FISIK);  // ukuran fisik (device px)
+  for (const e of letusan) {
+    const f = Math.floor(e.t);
+    if (f >= JUMLAH) continue;
+    const p = potongFrame(f);
+    const cx = e.x * dpr, cy = e.y * dpr, h = skalaUkur / 2;
+    const kiri = (cx - h) / PW * 2 - 1, kanan = (cx + h) / PW * 2 - 1;
+    const atas = 1 - (cy - h) / PH * 2, bawah = 1 - (cy + h) / PH * 2;
+    const u0 = p.sx / img_w, u1 = (p.sx + SEL) / img_w;
+    const v0 = p.sy / img_h, v1 = (p.sy + SEL) / img_h;
+    // Dua segitiga: (kiri-atas, kiri-bawah, kanan-atas) dan (kanan-atas, kiri-bawah, kanan-bawah)
+    const v = [
+      kiri, atas, u0, v0,  kiri, bawah, u0, v1,  kanan, atas, u1, v0,
+      kanan, atas, u1, v0, kiri, bawah, u0, v1,  kanan, bawah, u1, v1,
+    ];
+    batch.set(v, n * FLOATS_PER_LETUSAN);
+    n++;
+  }
+  return n;
+}
+let img_w = 2000, img_h = 2000;
+
+function gambarSprite(n) {
+  gl.useProgram(prog.sprite);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.sprite);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.subarray(0, n * FLOATS_PER_LETUSAN));
+  gl.enableVertexAttribArray(0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
+  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, sheetTex);
+  gl.uniform1i(gl.getUniformLocation(prog.sprite, 'uSheet'), 0);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);   // sheet premultiplied
+  gl.drawArrays(gl.TRIANGLES, 0, n * 6);
+  gl.disable(gl.BLEND);
+}
+
+// Distorsi hanya di dalam kotak pembatas gabungan cincin (scissor)
+function gambarDistorsi(pakai, now) {
+  if (pakai.length === 0) return;
+  const ring = new Float32Array(MAKS_CINCIN * 3);
+  const alpha = new Float32Array(MAKS_CINCIN);
+  const lebar = new Float32Array(MAKS_CINCIN);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  pakai.forEach((s, i) => {
+    const cx = s.x * dpr, cy = (H - s.y) * dpr;          // y dibalik: gl_FragCoord dari bawah
+    const rad = s.r * dpr;
+    const lb = Math.max(6, s.r * 0.06) * dpr;
+    const margin = rad + lb * 3 + distorsi * dpr;
+    ring[i * 3] = cx; ring[i * 3 + 1] = cy; ring[i * 3 + 2] = rad;
+    alpha[i] = s.a; lebar[i] = lb;
+    x0 = Math.min(x0, cx - margin); x1 = Math.max(x1, cx + margin);
+    y0 = Math.min(y0, cy - margin); y1 = Math.max(y1, cy + margin);
+  });
+  const sx0 = Math.max(0, Math.floor(x0)), sy0 = Math.max(0, Math.floor(y0));
+  const sx1 = Math.min(PW, Math.ceil(x1)), sy1 = Math.min(PH, Math.ceil(y1));
+  if (sx1 <= sx0 || sy1 <= sy0) return;
+
+  gl.enable(gl.SCISSOR_TEST);
+  gl.scissor(sx0, sy0, sx1 - sx0, sy1 - sy0);
+  gl.useProgram(prog.distorsi);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.penuh);
+  gl.enableVertexAttribArray(0);
+  gl.disableVertexAttribArray(1);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, fboTex);
+  gl.uniform1i(gl.getUniformLocation(prog.distorsi, 'uSumber'), 0);
+  gl.uniform2f(gl.getUniformLocation(prog.distorsi, 'uRes'), PW, PH);
+  gl.uniform1i(gl.getUniformLocation(prog.distorsi, 'uN'), pakai.length);
+  gl.uniform3fv(gl.getUniformLocation(prog.distorsi, 'uRing[0]'), ring);
+  gl.uniform1fv(gl.getUniformLocation(prog.distorsi, 'uAlpha[0]'), alpha);
+  gl.uniform1fv(gl.getUniformLocation(prog.distorsi, 'uLebar[0]'), lebar);
+  gl.uniform1f(gl.getUniformLocation(prog.distorsi, 'uKuat'), distorsi * dpr);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.SCISSOR_TEST);
+}
+
+function gambarFrame(now) {
+  const t0 = performance.now();
+
+  // 1) Adegan ke FBO: bintang (salin) lalu sprite (batch)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.viewport(0, 0, PW, PH);
+  gl.disable(gl.BLEND);
+  gambarSalin(starsTex, null);
+  const n = siap ? bangunBatch() : 0;
+  if (n > 0) gambarSprite(n);
+  const t1 = performance.now();
+
+  // 2) Komposisi ke layar: salin FBO, lalu distorsi di area cincin
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, PW, PH);
+  gambarSalin(fboTex, null);
+  const pakai = [];
+  for (const g of gelombang) {
+    const s = hitungCincin(g, now);
+    if (s && s.r >= 1 && s.a >= 0.01) pakai.push(s);
+  }
+  const aktif = pakai.slice(-MAKS_CINCIN);
+  gambarDistorsi(aktif, now);
+  const t2 = performance.now();
+
+  waktuTahap = { sprite: t1 - t0, komposisi: t2 - t1, total: t2 - t0, sprites: n, cincin: aktif.length };
+}
+
+// ===== LOOP =====
+function majuWaktu(dt) {
+  const langkah = FPS_ANIM * dt;
+  for (let i = letusan.length - 1; i >= 0; i--) {
+    const e = letusan[i];
+    e.t += langkah;
+    if (e.t >= JUMLAH) letusan.splice(i, 1);   // ledakan selesai: dihapus
+  }
+  const now = performance.now();
+  gelombang = gelombang.filter(g => now - g.mulai < g.durasi);
+}
+
+function loopUtama() {
+  const now = performance.now();
+  const dt = Math.min((now - terakhir) / 1000, 0.1);
+  terakhir = now;
+  if (!jeda) majuWaktu(dt);
+  if (gl && siap && !galat) {
+    try { gambarFrame(now); }
+    catch (err) { galat = err.message; }
+  }
+  frameTerhitung++;
+  if (now - fpsMulai >= 1000) {
+    fpsTampil = frameTerhitung;
+    frameTerhitung = 0;
+    fpsMulai = now;
+  }
+  perbaruiInfo();
+  requestAnimationFrame(loopUtama);
+}
+
+function perbaruiInfo() {
+  const baris = [];
+  if (!gl) baris.push('WebGL tidak tersedia');
+  else if (!siap) baris.push('memuat sheet...');
+  const ukuranEfektif = Math.min(ukuran * dpr, SPRITE_MAKS_FISIK) / dpr;
+  baris.push(`FPS (rAF)     : ${fpsTampil}`);
+  baris.push(`Ledakan aktif : ${letusan.length} / ${MAKS_LETUSAN}`);
+  baris.push(`Cincin aktif  : ${waktuTahap.cincin} / ${MAKS_CINCIN}`);
+  baris.push(`Ukuran efektif: ${ukuranEfektif.toFixed(0)} CSS px`);
+  baris.push(`DPR           : ${dpr}`);
+  baris.push(`Sprite  (ms)  : ${waktuTahap.sprite.toFixed(2)}`);
+  baris.push(`Komposisi(ms) : ${waktuTahap.komposisi.toFixed(2)}`);
+  baris.push(`Total CPU(ms) : ${waktuTahap.total.toFixed(2)}`);
+  if (galat) baris.push('GALAT: ' + galat);
+  info.textContent = baris.join('\n');
+}
+
+// ===== INPUT =====
+function tambahLetusan(x, y) {
+  if (letusan.length >= MAKS_LETUSAN) letusan.shift();   // batas: buang yang tertua
+  letusan.push({ x, y, t: 0, ukuran });
+  gelombang.push({ x, y, mulai: performance.now(), durasi, s: lonjak, maks: ukuran * 0.9 });
+}
+
+window.addEventListener('pointerdown', (ev) => {
+  if (!siap) return;
+  if (ev.target.closest && ev.target.closest('#bilah')) return;
+  tambahLetusan(ev.clientX, ev.clientY);
+});
+
+document.getElementById('b-ulang').onclick = () => {
+  for (const e of letusan) e.t = 0;
+  gelombang = [];
+};
+document.getElementById('b-hapus').onclick = () => {
+  letusan = [];
+  gelombang = [];
+};
+document.getElementById('b-stres').onclick = () => {
+  for (let i = 0; i < 10; i++) tambahLetusan(Math.random() * W, Math.random() * H);
+};
+document.getElementById('r-ukur').oninput = (ev) => {
+  ukuran = +ev.target.value;
+  document.getElementById('v-ukur').textContent = ukuran;
+};
+document.getElementById('r-durasi').oninput = (ev) => {
+  durasi = +ev.target.value;
+  document.getElementById('v-durasi').textContent = durasi;
+};
+document.getElementById('r-lonjak').oninput = (ev) => {
+  lonjak = +ev.target.value;
+  document.getElementById('v-lonjak').textContent = lonjak.toFixed(2);
+};
+document.getElementById('r-distorsi').oninput = (ev) => {
+  distorsi = +ev.target.value;
+  document.getElementById('v-distorsi').textContent = distorsi;
+};
+window.addEventListener('resize', ukurSemua);
+
+// ===== MULAI =====
+try {
+  initGL();
+} catch (err) {
+  galat = err.message;
+}
+imgSheet.onload = () => {
+  img_w = imgSheet.naturalWidth;
+  img_h = imgSheet.naturalHeight;
+  if (gl && !galat) {
+    gl.bindTexture(gl.TEXTURE_2D, sheetTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, imgSheet);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  }
+  if (img_w < KOLOM * SEL || img_h < DARI_Y + BARIS * SEL) {
+    galat = `ukuran sheet ${img_w}x${img_h} tidak sesuai konfigurasi`;
+  }
+  siap = true;
+  ukurSemua();
+};
+imgSheet.onerror = () => { galat = 'gagal memuat ' + SHEET_SRC; };
+ukurSemua();
+imgSheet.src = SHEET_SRC;
+requestAnimationFrame(loopUtama);
+</script>
+</body>
+</html>
