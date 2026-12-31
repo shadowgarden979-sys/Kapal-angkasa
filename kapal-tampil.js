@@ -286,7 +286,7 @@ function gambarHUD() {
         const aktif = fisika.th.filter(t => t.t > 0.05).length;
         baris.push('Kapal: ' + kapal.namaDesain);
         baris.push('Massa: ' + Math.round(fisika.m / 1000).toLocaleString('id-ID') + ' ton');
-        baris.push('Inersia: ' + (fisika.I / 1e9).toFixed(1) + ' x 10^9 kg·m²');
+        baris.push('Inersia: ' + (fisika.I / 1e12).toFixed(1) + ' x 10^12 kg·m²');
         baris.push('Torsi samping maks: ' + (fisika.tauSamping / 1e6).toFixed(1) + ' juta N·m');
         baris.push('Percepatan putar maks: ' + fisika.aPutar.toFixed(4) + ' rad/s²');
         baris.push('Laju putar tunak: ' + fisika.omegaFisika.toFixed(3) + ' rad/s');
@@ -295,7 +295,7 @@ function gambarHUD() {
         baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
         baris.push('Laju putar: ' + kapal.w.toFixed(3) + ' rad/s');
         baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
-        baris.push('Daya: ' + (kapal.pDem / 1e9).toFixed(2) + ' / ' + (kapal.pAv / 1e9).toFixed(1) + ' GW');
+        baris.push('Daya: ' + (kapal.pDem / 1e12).toFixed(3) + ' / ' + (kapal.pAv / 1e12).toFixed(2) + ' TW');
         baris.push('Pendorong aktif: ' + aktif + ' / ' + fisika.th.length);
         baris.push('Nozzle utama: ' + fisika.nzUtama.toFixed(0) + ' px, samping: ' + fisika.nzSamping.toFixed(0) + ' px');
         baris.push('Suara: ' + Math.round(kapal.volSfx * 100) + '%');
