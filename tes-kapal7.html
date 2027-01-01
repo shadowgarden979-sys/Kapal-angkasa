@@ -221,6 +221,8 @@ window.ukurUkuranKapal = function () {
     let js = 0, gp = 0, gpMaks = 0, up = 0;
     let sFl = 0, sTl = 0, sUn = 0, sGb = 0, nFrame = 0;   // jumlah per tahap, satu detik
     let rFl = 0, rTl = 0, rUn = 0, rGb = 0;               // rata-rata satu detik terakhir
+    let sPr = 0, sBn = 0, sSb = 0, sAt = 0;
+    let rPr = 0, rBn = 0, rSb = 0, rAt = 0;
     let snap = {};
 
     function persentil(p) {
@@ -233,6 +235,7 @@ window.ukurUkuranKapal = function () {
         frame++;
         sFl += peluruWaktu.flush; sTl += peluruWaktu.tulis;
         sUn += peluruWaktu.unggah; sGb += peluruWaktu.gambar; nFrame++;
+        sPr += peluruWaktu.prog; sBn += peluruWaktu.bnd; sSb += peluruWaktu.sub; sAt += peluruWaktu.atr;
         if (lastNow !== null) {
             const dt = now - lastNow;
             // Jeda panjang (misalnya sesudah dibekukan) tidak ikut dihitung
@@ -261,14 +264,16 @@ window.ukurUkuranKapal = function () {
             jk = 0;
             const n = Math.max(1, nFrame);
             rFl = sFl / n; rTl = sTl / n; rUn = sUn / n; rGb = sGb / n;
-            sFl = sTl = sUn = sGb = 0; nFrame = 0;
+            rPr = sPr / n; rBn = sBn / n; rSb = sSb / n; rAt = sAt / n;
+            sFl = sTl = sUn = sGb = 0; sPr = sBn = sSb = sAt = 0; nFrame = 0;
 
             const jam = new Date().toTimeString().slice(0, 8);
             riwayat.unshift(
                 `${jam} FPS${fps} dt${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} ` +
                 `jk${jkDetik} JS${js.toFixed(1)} glP${gp.toFixed(1)} upl${(peluruUpload / 1048576).toFixed(2)}MB ` +
                 `tgl${peluruDigambar}/${peluru.length} ` +
-                `flu${rFl.toFixed(1)} tul${rTl.toFixed(1)} unh${rUn.toFixed(1)} gbr${rGb.toFixed(1)} res${skalaGL}`
+                `flu${rFl.toFixed(1)} tul${rTl.toFixed(1)} unh${rUn.toFixed(1)} gbr${rGb.toFixed(1)} ` +
+                `prg${rPr.toFixed(1)} bnd${rBn.toFixed(1)} sub${rSb.toFixed(1)} atr${rAt.toFixed(1)} res${skalaGL}`
             );
             if (riwayat.length > RIWAYAT_MAKS) riwayat.length = RIWAYAT_MAKS;
         }
@@ -277,7 +282,8 @@ window.ukurUkuranKapal = function () {
         const heap = performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(0) + 'MB' : 'n/a';
         panel.textContent =
             `FPS ${fps} | dt ${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} | jk ${jkDetik} | JS/f ${js.toFixed(1)} | glP ${gp.toFixed(1)} mak ${gpMaks.toFixed(1)} | updP ${up.toFixed(1)}\n` +
-            `upl ${(peluruUpload / 1048576).toFixed(2)}MB | tgl ${peluruDigambar}/${peluru.length} | flu ${rFl.toFixed(1)} tul ${rTl.toFixed(1)} unh ${rUn.toFixed(1)} gbr ${rGb.toFixed(1)} | res ${skalaGL}x | kapal ${uk.bagian}b ${uk.sel}s | GPU n/a | heap ${heap}`;
+            `upl ${(peluruUpload / 1048576).toFixed(2)}MB | tgl ${peluruDigambar}/${peluru.length} | flu ${rFl.toFixed(1)} tul ${rTl.toFixed(1)} unh ${rUn.toFixed(1)} gbr ${rGb.toFixed(1)} | res ${skalaGL}x\n` +
+            `prg ${rPr.toFixed(1)} | bnd ${rBn.toFixed(1)} | sub ${rSb.toFixed(1)} | atr ${rAt.toFixed(1)} | kapal ${uk.bagian}b ${uk.sel}s | GPU n/a | heap ${heap}`;
 
         requestAnimationFrame(tick);
     }
