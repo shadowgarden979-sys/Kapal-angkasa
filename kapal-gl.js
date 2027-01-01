@@ -544,7 +544,7 @@ function buatSlotInst() {
 function glPeluruInst() {
     peluruDigambar = 0;
     peluruUpload = 0;
-    if (peluru.length === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 }; return; }
+    if (jumlahPeluru === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 }; return; }
     const tA = performance.now();
     flush();
     const tB = performance.now();
@@ -561,13 +561,12 @@ function glPeluruInst() {
 
     let n = 0;   // jumlah instance (peluru) yang digambar
     if (lh >= 1) {
-        pastikanKapasitasInst(peluru.length * 5);
-        for (const b of peluru) {
-            const hx = sx(b.x), hy = sy(b.y);
-            const vsx = b.vx * kamera.s, vsy = b.vy * kamera.s;
-            const kec = Math.sqrt(vsx * vsx + vsy * vsy);
-            const ex = kec > 1e-9 ? -vsx / kec : 0, ey = kec > 1e-9 ? -vsy / kec : 1;
-            const usia = Math.min(PELURU_UMUR - b.umur, JEJAK_DETIK);
+        pastikanKapasitasInst(jumlahPeluru * 5);
+        for (let i = 0; i < jumlahPeluru; i++) {
+            const hx = sx(pX[i]), hy = sy(pY[i]);
+                        const kec = pKEC[i] * kamera.s;
+            const ex = pEX[i], ey = pEY[i];
+            const usia = Math.min(PELURU_UMUR - pUmur[i], JEJAK_DETIK);
             const L = kec * Math.max(0, usia);
             const m = bw + lh + 2;
             const tx = hx + ex * L, ty = hy + ey * L;
@@ -628,7 +627,7 @@ function glPeluru() {
 function glPeluruLama() {
     peluruDigambar = 0;
     peluruUpload = 0;
-    if (peluru.length === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 }; return; }
+    if (jumlahPeluru === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 }; return; }
     const tA = performance.now();
     flush();
     const tB = performance.now();
@@ -646,15 +645,14 @@ function glPeluruLama() {
 
     let k = 0;   // jumlah vertex yang sudah ditulis
     if (lh >= 1) {   // semua peluru ukurannya sama: kalau tidak kelihatan, tidak digambar
-        pastikanKapasitasPeluru(peluru.length * 48);
-        for (const b of peluru) {
-            const hx = sx(b.x), hy = sy(b.y);
-            const vsx = b.vx * kamera.s, vsy = b.vy * kamera.s;
-            const kec = Math.sqrt(vsx * vsx + vsy * vsy);
+        pastikanKapasitasPeluru(jumlahPeluru * 48);
+        for (let i = 0; i < jumlahPeluru; i++) {
+            const hx = sx(pX[i]), hy = sy(pY[i]);
+                        const kec = pKEC[i] * kamera.s;
             // e: arah dari kepala ke ekor; p: tegak lurus e
-            const ex = kec > 1e-9 ? -vsx / kec : 0, ey = kec > 1e-9 ? -vsy / kec : 1;
+            const ex = pEX[i], ey = pEY[i];
             const px = -ey, py = ex;
-            const usia = Math.min(PELURU_UMUR - b.umur, JEJAK_DETIK);
+            const usia = Math.min(PELURU_UMUR - pUmur[i], JEJAK_DETIK);
             const L = kec * Math.max(0, usia);
             // Culling: peluru yang seluruh jejak dan spritenya di luar layar tidak digambar
             const m = bw + lh + 2;
