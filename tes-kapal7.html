@@ -2174,7 +2174,9 @@ function glKapal() {
 }
 
 // Peluru: satu quad per peluru, dihitung di CPU dan diberi bentuk di shader
+let peluruDigambar = 0;
 function glPeluru() {
+    peluruDigambar = 0;
     if (peluru.length === 0) return;
     flush();
     gl.useProgram(progPeluru);
@@ -2193,6 +2195,12 @@ function glPeluru() {
         const px = -ey, py = ex;
         const usia = Math.min(PELURU_UMUR - b.umur, JEJAK_DETIK);
         const L = kec * Math.max(0, usia);
+        // Culling: peluru yang seluruh jejak dan spritenya di luar layar tidak digambar
+        const m = bw + lh + 2;
+        const tx = hx + ex * L, ty = hy + ey * L;
+        if (Math.max(hx, tx) + m < 0 || Math.min(hx, tx) - m > W ||
+            Math.max(hy, ty) + m < 0 || Math.min(hy, ty) - m > H) continue;
+        peluruDigambar++;
         const a0 = -lh / 2 - 1, a1 = Math.max(L, lh / 2) + 1;
         const c = [L, hw, lw, lh];
         const ttk = (a, bb) => vert(hx + ex * a + px * bb, hy + ey * a + py * bb, a, bb, c);
@@ -2744,7 +2752,8 @@ window.ukurData = {};
         'hitungFisika', 'buatGarisTepi',                       // saat membangun kapal
         'langkah', 'updateMeriam', 'gambar', 'gambarGL', 'glJalur',
         'glBayangan', 'glKapal', 'glPeluru', 'glKilatan',
-        'gambarBidikan', 'gambarPenandaTepi', 'gambarHUD'     // per frame
+        'gambarBidikan', 'gambarPenandaTepi', 'gambarHUD',    // per frame
+        'glGrid', 'glBayangan', 'glKapal', 'glKilatan'
     ];
     for (const n of NAMA) {
         const asli = window[n];
@@ -2858,6 +2867,10 @@ window.ukurUkuranKapal = function () {
             `updatePeluru   : rata ${rata('updatePeluru')} ms, maks ${maks('updatePeluru')}\n` +
             `glPeluru        : rata ${rata('glPeluru')} ms, maks ${maks('glPeluru')}\n` +
             `gambar (total) : rata ${rata('gambar')} ms\n` +
+            `  grid ${rata('glGrid')} | jalur ${rata('glJalur')} | bayangan ${rata('glBayangan')}\n` +
+            `  kapal ${rata('glKapal')} | kilatan ${rata('glKilatan')} | bidikan ${rata('gambarBidikan')}\n` +
+            `  HUD ${rata('gambarHUD')} | penanda ${rata('gambarPenandaTepi')}\n` +
+            `  peluru digambar: ${peluruDigambar}\n` +
             `DPR            : ${window.devicePixelRatio || 1}`;
         requestAnimationFrame(tick);
     }
