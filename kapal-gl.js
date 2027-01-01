@@ -433,7 +433,10 @@ function glKapal() {
 let peluruDigambar = 0;
 // Buffer peluru: CPU dialokasikan sekali lalu dipakai ulang, GPU punya buffer sendiri
 let peluruCpu = new Float32Array(48 * 4096);   // 6 vertex x 8 float per peluru
-let peluruGpu = null, peluruGpuCap = 0;
+// Ring buffer GPU: tiga buffer dipakai bergantian, supaya tidak menulis ke buffer yang masih dipakai GPU
+const PELURU_RING = 3;
+const peluruRing = [];
+let peluruRingIdx = 0;
 let peluruUpload = 0;   // byte yang diunggah frame terakhir (untuk panel)
 
 function pastikanKapasitasPeluru(nFloat) {
@@ -508,12 +511,15 @@ function glPeluru() {
     let tD = tC, tE = tC;
     if (k > 0) {
         const nFloat = k * 8;
-        if (!peluruGpu || !gl.isBuffer(peluruGpu)) { peluruGpu = gl.createBuffer(); peluruGpuCap = 0; }
-        gl.bindBuffer(gl.ARRAY_BUFFER, peluruGpu);
-        // Buffer GPU hanya dibuat ulang saat kapasitas CPU bertambah, selebihnya cukup sub-data
-        if (peluruGpuCap < peluruCpu.byteLength) {
+        // Pindah ke buffer berikutnya dalam rotasi: buffer ini tidak dipakai frame sebelumnya
+        peluruRingIdx = (peluruRingIdx + 1) % PELURU_RING;
+        let slot = peluruRing[peluruRingIdx];
+        if (!slot || !gl.isBuffer(slot.buf)) { slot = { buf: gl.createBuffer(), cap: 0 }; peluruRing[peluruRingIdx] = slot; }
+        gl.bindBuffer(gl.ARRAY_BUFFER, slot.buf);
+        // Buffer hanya dialokasi ulang saat kapasitas CPU bertambah
+        if (slot.cap < peluruCpu.byteLength) {
             gl.bufferData(gl.ARRAY_BUFFER, peluruCpu.byteLength, gl.DYNAMIC_DRAW);
-            peluruGpuCap = peluruCpu.byteLength;
+            slot.cap = peluruCpu.byteLength;
         }
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, peluruCpu.subarray(0, nFloat));
         tD = performance.now();
