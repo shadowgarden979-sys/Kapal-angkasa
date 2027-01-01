@@ -723,7 +723,7 @@ function langkah(dt) {
 </script>
 <script>
 // ---- kapal-peluru.js ----
-// kapal-peluru.js | versi 3 | Peluru: gerak dan umur. Jejak dan bentuk dihitung saat digambar (kapal-gl.js).
+// kapal-peluru.js | versi 4 | Peluru: gerak dan umur. Jejak dan bentuk dihitung saat digambar (kapal-gl.js).
 // Satuan: 1 px = 1 m. Peluru ditembakkan oleh kapal-meriam.js dengan kecepatan kapal sudah ditambahkan.
 // Tahap ini: peluru hanya terbang. Tabrakan dan penghentian peluru menunggu tahap berikutnya.
 // Peluru bergerak lurus dan kecepatannya konstan, jadi jejak = kepala - v * min(usia, JEJAK_DETIK).
@@ -732,8 +732,10 @@ function langkah(dt) {
 const PELURU_KECEPATAN = 800;   // px/s relatif moncong (belum termasuk kecepatan kapal)
 const PELURU_UMUR = 3;          // detik
 const JEJAK_DETIK = 0.5;        // panjang jejak dalam waktu (0,5 s = 400 px pada 800 px/s)
-const PELURU_MIN_LEBAR = 3;     // px di layar, supaya tetap terlihat saat zoom kecil
-const PELURU_MIN_TINGGI = 9;    // px di layar
+// Ukuran peluru tetap dalam piksel layar (tidak mengikuti zoom)
+const PELURU_LEBAR_LAYAR = 4;   // px
+const PELURU_TINGGI_LAYAR = 12; // px
+const JEJAK_LEBAR_LAYAR = 2;    // px
 
 let peluru = [];
 
@@ -2182,9 +2184,10 @@ function glPeluru() {
     gl.useProgram(progPeluru);
     gl.uniform2f(uLokasiResPeluru, W, H);
     nBuf = 0;
-    const lw = Math.max(PELURU_MIN_LEBAR, 4 * kamera.s);
-    const lh = Math.max(PELURU_MIN_TINGGI, 12 * kamera.s);
-    const hw = Math.max(1.5, 2 * kamera.s) / 2;
+    // Ukuran tetap dalam piksel layar, tidak mengikuti zoom
+    const lw = PELURU_LEBAR_LAYAR;
+    const lh = PELURU_TINGGI_LAYAR;
+    const hw = JEJAK_LEBAR_LAYAR / 2;
     const bw = Math.max(hw, lw / 2) + 1;
     for (const b of peluru) {
         const hx = sx(b.x), hy = sy(b.y);
