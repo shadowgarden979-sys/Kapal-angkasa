@@ -7,7 +7,7 @@
 <style>
 *{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#07080d;font-family:monospace;color:#fde68a}
-canvas#kanvas-gl{position:fixed;inset:0;display:block;pointer-events:none}
+canvas#kanvas-gl{position:fixed;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 canvas#kanvas{position:fixed;inset:0;display:block;touch-action:none;background:transparent}
 button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px solid #fde68a;padding:8px 10px;border-radius:4px;min-height:44px;cursor:pointer}
 #bilah{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:8px;background:rgba(0,0,0,0.7);z-index:2}
@@ -149,6 +149,10 @@ window.ukurUkuranKapal = function () {
         tombolBeku.textContent = window.bekuKan ? 'Lanjut' : 'Bekukan';
     });
     const tombolSalin = tombol('Salin', () => salinRiwayat());
+    const tombolRes = tombol('Res 1x', () => {
+        skalaGL = skalaGL === 1 ? 0.5 : 1;
+        tombolRes.textContent = 'Res ' + skalaGL + 'x';
+    });
     document.body.appendChild(bar);
 
     // Panel ringkas di kiri atas. Riwayat tidak ditampilkan, hanya disalin lewat tombol Salin.
@@ -215,6 +219,8 @@ window.ukurUkuranKapal = function () {
     let lastNow = null, jk = 0, jkDetik = 0;
     let pct = [0, 0, 0];
     let js = 0, gp = 0, gpMaks = 0, up = 0;
+    let sFl = 0, sTl = 0, sUn = 0, sGb = 0, nFrame = 0;   // jumlah per tahap, satu detik
+    let rFl = 0, rTl = 0, rUn = 0, rGb = 0;               // rata-rata satu detik terakhir
     let snap = {};
 
     function persentil(p) {
@@ -225,6 +231,8 @@ window.ukurUkuranKapal = function () {
 
     function tick(now) {
         frame++;
+        sFl += peluruWaktu.flush; sTl += peluruWaktu.tulis;
+        sUn += peluruWaktu.unggah; sGb += peluruWaktu.gambar; nFrame++;
         if (lastNow !== null) {
             const dt = now - lastNow;
             // Jeda panjang (misalnya sesudah dibekukan) tidak ikut dihitung
@@ -251,12 +259,16 @@ window.ukurUkuranKapal = function () {
             up = snap.updatePeluru ? snap.updatePeluru.rata : 0;
             jkDetik = jk;
             jk = 0;
+            const n = Math.max(1, nFrame);
+            rFl = sFl / n; rTl = sTl / n; rUn = sUn / n; rGb = sGb / n;
+            sFl = sTl = sUn = sGb = 0; nFrame = 0;
 
             const jam = new Date().toTimeString().slice(0, 8);
             riwayat.unshift(
                 `${jam} FPS${fps} dt${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} ` +
                 `jk${jkDetik} JS${js.toFixed(1)} glP${gp.toFixed(1)} upl${(peluruUpload / 1048576).toFixed(2)}MB ` +
-                `tgl${peluruDigambar}/${peluru.length}`
+                `tgl${peluruDigambar}/${peluru.length} ` +
+                `flu${rFl.toFixed(1)} tul${rTl.toFixed(1)} unh${rUn.toFixed(1)} gbr${rGb.toFixed(1)} res${skalaGL}`
             );
             if (riwayat.length > RIWAYAT_MAKS) riwayat.length = RIWAYAT_MAKS;
         }
@@ -265,7 +277,7 @@ window.ukurUkuranKapal = function () {
         const heap = performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(0) + 'MB' : 'n/a';
         panel.textContent =
             `FPS ${fps} | dt ${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} | jk ${jkDetik} | JS/f ${js.toFixed(1)} | glP ${gp.toFixed(1)} mak ${gpMaks.toFixed(1)} | updP ${up.toFixed(1)}\n` +
-            `upl ${(peluruUpload / 1048576).toFixed(2)}MB | tgl ${peluruDigambar}/${peluru.length} | kapal ${uk.bagian}b ${uk.sel}s | GPU n/a | heap ${heap} | DPR ${window.devicePixelRatio || 1}`;
+            `upl ${(peluruUpload / 1048576).toFixed(2)}MB | tgl ${peluruDigambar}/${peluru.length} | flu ${rFl.toFixed(1)} tul ${rTl.toFixed(1)} unh ${rUn.toFixed(1)} gbr ${rGb.toFixed(1)} | res ${skalaGL}x | kapal ${uk.bagian}b ${uk.sel}s | GPU n/a | heap ${heap}`;
 
         requestAnimationFrame(tick);
     }
