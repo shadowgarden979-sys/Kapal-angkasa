@@ -739,28 +739,78 @@ gbrPeluru.src = 'peluru-4x12px.png';
 let peluru = [];
 let waktuPeluru = 0;            // waktu simulasi peluru (detik), dipakai untuk memotong jejak
 
+const JEJAK_KAPASITAS_AWAL = 64; // cukup untuk 0,5 detik pada sekitar 120 Hz
+
+function buatBufferJejak(x, y, t) {
+    const data = new Float32Array(JEJAK_KAPASITAS_AWAL * 3);
+    data[0] = x; data[1] = y; data[2] = t;
+    return data;
+}
+
+function tambahTitikJejak(b) {
+    let data = b.jejak;
+    let kapasitas = b.jejakKapasitas;
+    let jumlah = b.jejakJumlah;
+    let awal = b.jejakAwal;
+
+    // Perbesar hanya jika laju frame membutuhkan lebih dari kapasitas awal.
+    if (jumlah >= kapasitas) {
+        const baruKapasitas = kapasitas * 2;
+        const baru = new Float32Array(baruKapasitas * 3);
+        for (let i = 0; i < jumlah; i++) {
+            const dari = ((awal + i) % kapasitas) * 3;
+            const ke = i * 3;
+            baru[ke] = data[dari];
+            baru[ke + 1] = data[dari + 1];
+            baru[ke + 2] = data[dari + 2];
+        }
+        data = baru;
+        kapasitas = baruKapasitas;
+        awal = 0;
+        b.jejak = data;
+        b.jejakKapasitas = kapasitas;
+        b.jejakAwal = awal;
+    }
+
+    const tulis = ((awal + jumlah) % kapasitas) * 3;
+    data[tulis] = b.x;
+    data[tulis + 1] = b.y;
+    data[tulis + 2] = waktuPeluru;
+    jumlah++;
+
+    // Buang sampel yang sudah melewati jendela waktu jejak.
+    while (jumlah > 1 && waktuPeluru - data[awal * 3 + 2] > JEJAK_DETIK) {
+        awal = (awal + 1) % kapasitas;
+        jumlah--;
+    }
+
+    b.jejakAwal = awal;
+    b.jejakJumlah = jumlah;
+}
+
 function tambahPeluru(x, y, vx, vy) {
-    peluru.push({ x, y, vx, vy, umur: PELURU_UMUR, jejak: [{ x, y, t: waktuPeluru }], jejakAwal: 0 });
+    const laju = Math.hypot(vx, vy);
+    const invLaju = laju > 1e-12 ? 1 / laju : 0;
+    peluru.push({
+        x, y, vx, vy, umur: PELURU_UMUR,
+        // Orientasi tetap karena kecepatan peluru tidak berubah setelah ditembakkan.
+        arahX: laju > 1e-12 ? -vy * invLaju : 1,
+        arahY: laju > 1e-12 ? vx * invLaju : 0,
+        jejak: buatBufferJejak(x, y, waktuPeluru),
+        jejakAwal: 0, jejakJumlah: 1, jejakKapasitas: JEJAK_KAPASITAS_AWAL
+    });
 }
 
 function updatePeluru(dt) {
     waktuPeluru += dt;
-    // Kompaksi in-place: tidak membuat array baru seperti filter() setiap frame.
+    // Kompaksi peluru aktif tetap in-place; sampel jejak memakai typed-array ring buffer.
     let jumlahAktif = 0;
     for (let i = 0, n = peluru.length; i < n; i++) {
         const b = peluru[i];
         b.x += b.vx * dt;
         b.y += b.vy * dt;
         b.umur -= dt;
-        b.jejak.push({ x: b.x, y: b.y, t: waktuPeluru });
-        // Geser indeks awal, bukan Array.shift() yang memindahkan seluruh elemen.
-        while (b.jejakAwal < b.jejak.length - 1 &&
-               waktuPeluru - b.jejak[b.jejakAwal].t > JEJAK_DETIK) b.jejakAwal++;
-        // Kompaksi berkala menjaga array tetap kecil tanpa biaya shift setiap frame.
-        if (b.jejakAwal >= 32) {
-            b.jejak.splice(0, b.jejakAwal);
-            b.jejakAwal = 0;
-        }
+        tambahTitikJejak(b);
         if (b.umur > 0) peluru[jumlahAktif++] = b;
     }
     peluru.length = jumlahAktif;
@@ -2226,16 +2276,12 @@ function vertexPeluru(x, y, u, v, c) {
     buf[nBuf++] = c[2]; buf[nBuf++] = c[3];
 }
 
-function segmenPeluruCepat(ax, ay, bx, by, hw, ca, cb) {
-    const dx = bx - ax, dy = by - ay;
-    const L = Math.hypot(dx, dy);
-    if (L < 1e-9) return;
-    const nx = -dy / L * hw, ny = dx / L * hw;
+// nx/ny sudah dinormalisasi sekali per peluru; tidak perlu hypot per segmen.
+function segmenPeluruCepat(ax, ay, bx, by, nx, ny, ca, cb) {
     const ax1 = ax + nx, ay1 = ay + ny;
     const ax2 = ax - nx, ay2 = ay - ny;
     const bx1 = bx - nx, by1 = by - ny;
     const bx2 = bx + nx, by2 = by + ny;
-    ruangBufPeluru(48);
     vertexPeluru(ax1, ay1, 0, 0, ca);
     vertexPeluru(ax2, ay2, 0, 0, ca);
     vertexPeluru(bx1, by1, 0, 0, cb);
@@ -2245,16 +2291,13 @@ function segmenPeluruCepat(ax, ay, bx, by, hw, ca, cb) {
 }
 
 const PELURU_PUTIH_GL = [1, 1, 1, 1];
-function spritePeluruCepat(x, y, vx, vy, lebar, tinggi) {
-    const a = Math.atan2(vx, -vy);
-    const cs = Math.cos(a), sn = Math.sin(a);
+function spritePeluruCepat(x, y, cs, sn, lebar, tinggi) {
     const x0 = -lebar / 2, x1 = lebar / 2;
     const y0 = -tinggi / 2, y1 = tinggi / 2;
     const px0 = x + x0 * cs - y0 * sn, py0 = y + x0 * sn + y0 * cs;
     const px1 = x + x1 * cs - y0 * sn, py1 = y + x1 * sn + y0 * cs;
     const px2 = x + x1 * cs - y1 * sn, py2 = y + x1 * sn + y1 * cs;
     const px3 = x + x0 * cs - y1 * sn, py3 = y + x0 * sn + y1 * cs;
-    ruangBufPeluru(48);
     vertexPeluru(px0, py0, 0, 0, PELURU_PUTIH_GL);
     vertexPeluru(px1, py1, 1, 0, PELURU_PUTIH_GL);
     vertexPeluru(px2, py2, 1, 1, PELURU_PUTIH_GL);
@@ -2264,47 +2307,54 @@ function spritePeluruCepat(x, y, vx, vy, lebar, tinggi) {
 }
 
 function glPeluru() {
-    if (peluru.length === 0) return;
+    const jumlah = peluru.length;
+    if (jumlah === 0) return;
     const siap = gbrPeluru.complete && gbrPeluru.naturalWidth > 0;
     const hw = Math.max(1.5, 2 * kamera.s) / 2;
 
-    // Jejak digambar dahulu dengan tekstur putih, tetap dalam satu batch.
+    // Cadangkan kapasitas sekali untuk kasus terberat: 2 segmen jejak + 1 sprite.
+    // Setiap vertex memakai 8 float; maksimal 18 vertex per peluru.
+    ruangBufPeluru(jumlah * 18 * 8);
+
     pakai(texPutih);
-    for (const b of peluru) {
-        const awalJejak = b.jejakAwal || 0;
-        if (b.jejak.length - awalJejak <= 1) continue;
+    for (let i = 0; i < jumlah; i++) {
+        const b = peluru[i];
+        if (b.jejakJumlah <= 1) continue;
+
         const hx = sx(b.x), hy = sy(b.y);
-        const ekor = b.jejak[awalJejak];
-        const ex = sx(ekor.x), ey = sy(ekor.y);
+        const idx = b.jejakAwal * 3;
+        const ex = sx(b.jejak[idx]), ey = sy(b.jejak[idx + 1]);
         const mx = hx + (ex - hx) * PELURU_TITIK_TENGAH;
         const my = hy + (ey - hy) * PELURU_TITIK_TENGAH;
-        segmenPeluruCepat(hx, hy, mx, my, hw, JEJAK_KEPALA, JEJAK_TENGAH);
-        segmenPeluruCepat(mx, my, ex, ey, hw, JEJAK_TENGAH, JEJAK_EKOR);
+        const nx = -b.arahX * hw, ny = -b.arahY * hw;
+        segmenPeluruCepat(hx, hy, mx, my, nx, ny, JEJAK_KEPALA, JEJAK_TENGAH);
+        segmenPeluruCepat(mx, my, ex, ey, nx, ny, JEJAK_TENGAH, JEJAK_EKOR);
     }
 
     const lw = 4 * kamera.s, lh = 12 * kamera.s;
+    let pakaiSprite = false;
     if (siap) {
         const tex = teksturUntuk(gbrPeluru, true);
         if (tex) pakai(tex);
         else pakai(texPutih);
+        pakaiSprite = !!tex && curTex !== texPutih;
     } else {
         pakai(texPutih);
     }
-    const pakaiSprite = siap && curTex !== texPutih;
+
     const kuning = warna(253, 230, 138, 1);
-    for (const b of peluru) {
+    for (let i = 0; i < jumlah; i++) {
+        const b = peluru[i];
         const hx = sx(b.x), hy = sy(b.y);
+        const cs = b.arahX, sn = b.arahY;
         if (pakaiSprite) {
-            spritePeluruCepat(hx, hy, b.vx, b.vy, lw, lh);
+            spritePeluruCepat(hx, hy, cs, sn, lw, lh);
         } else {
-            const a = Math.atan2(b.vx, -b.vy);
-            const cs = Math.cos(a), sn = Math.sin(a);
             const x0 = -lw / 2, x1 = lw / 2, y0 = -lh / 2, y1 = lh / 2;
             const xA = hx + x0 * cs - y0 * sn, yA = hy + x0 * sn + y0 * cs;
             const xB = hx + x1 * cs - y0 * sn, yB = hy + x1 * sn + y0 * cs;
             const xC = hx + x1 * cs - y1 * sn, yC = hy + x1 * sn + y1 * cs;
             const xD = hx + x0 * cs - y1 * sn, yD = hy + x0 * sn + y1 * cs;
-            ruangBufPeluru(48);
             vertexPeluru(xA, yA, 0, 0, kuning);
             vertexPeluru(xB, yB, 0, 0, kuning);
             vertexPeluru(xC, yC, 0, 0, kuning);
