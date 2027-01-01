@@ -12,7 +12,7 @@ let gl = null, prog = null, uLokasiRes = null, bufGL = null;
 let progPeluru = null, uLokasiResPeluru = null;
 let glHilang = false;
 let skalaGL = 1;   // skala resolusi kanvas GL (tes: 1 atau 0,5). Ukuran layar tetap, buffer yang berubah.
-let peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0 };   // ms, frame terakhir
+let peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 };   // ms, frame terakhir
 let texCache = new WeakMap();
 let texPutih = null, texFbo = null, fbo = null, fboUkuran = [0, 0];
 
@@ -459,12 +459,13 @@ function tulisVertPeluru(k, x, y, u, v, L, hw, lw, lh) {
 function glPeluru() {
     peluruDigambar = 0;
     peluruUpload = 0;
-    if (peluru.length === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0 }; return; }
+    if (peluru.length === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 }; return; }
     const tA = performance.now();
     flush();
     const tB = performance.now();
     gl.useProgram(progPeluru);
     gl.uniform2f(uLokasiResPeluru, W, H);
+    const tP = performance.now();
     nBuf = 0;
 
     // Ukuran dalam meter dunia, diubah ke piksel layar dengan zoom (ukuran = meter x zoom)
@@ -508,7 +509,7 @@ function glPeluru() {
     }
 
     const tC = performance.now();
-    let tD = tC, tE = tC;
+    let tBnd = tC, tSub = tC, tAtr = tC;
     if (k > 0) {
         const nFloat = k * 8;
         // Pindah ke buffer berikutnya dalam rotasi: buffer ini tidak dipakai frame sebelumnya
@@ -516,21 +517,31 @@ function glPeluru() {
         let slot = peluruRing[peluruRingIdx];
         if (!slot || !gl.isBuffer(slot.buf)) { slot = { buf: gl.createBuffer(), cap: 0 }; peluruRing[peluruRingIdx] = slot; }
         gl.bindBuffer(gl.ARRAY_BUFFER, slot.buf);
+        tBnd = performance.now();
         // Buffer hanya dialokasi ulang saat kapasitas CPU bertambah
         if (slot.cap < peluruCpu.byteLength) {
             gl.bufferData(gl.ARRAY_BUFFER, peluruCpu.byteLength, gl.DYNAMIC_DRAW);
             slot.cap = peluruCpu.byteLength;
         }
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, peluruCpu.subarray(0, nFloat));
-        tD = performance.now();
+        tSub = performance.now();
         gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 32, 0);
         gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 8);
         gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
         gl.drawArrays(gl.TRIANGLES, 0, k);
         peluruUpload = nFloat * 4;
-        tE = performance.now();
+        tAtr = performance.now();
     }
-    peluruWaktu = { flush: tB - tA, tulis: tC - tB, unggah: tD - tC, gambar: tE - tD };
+    peluruWaktu = {
+        flush: tB - tA,
+        tulis: tC - tP,
+        unggah: (tSub - tBnd) + (tBnd - tC),
+        gambar: tAtr - tSub,
+        prog: tP - tB,
+        bnd: tBnd - tC,
+        sub: tSub - tBnd,
+        atr: tAtr - tSub,
+    };
 
     gl.useProgram(prog);
     curTex = null;
