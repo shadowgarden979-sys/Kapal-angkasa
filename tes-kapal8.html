@@ -725,6 +725,7 @@ function langkah(dt) {
 // ---- kapal-peluru.js ----
 // kapal-peluru.js | versi 2 | Peluru: gerak, umur, jejak, dan gambar
 // Optimasi: ukuran sprite mengikuti zoom; indeks jejak menghindari shift berulang.
+// Tahap 2: cache komposit kapal statis, mipmap tekstur POT, dan buffer alokasi thruster reusable.
 // Satuan: 1 px = 1 m. Peluru ditembakkan oleh kapal-meriam.js dengan kecepatan kapal sudah ditambahkan.
 // Tahap ini: peluru hanya terbang. Tabrakan dan penghentian peluru menunggu tahap berikutnya.
 
@@ -1459,27 +1460,51 @@ function autopilot(m, I) {
 
 // Alokasi terpadu (dari patch): memilih kombinasi pendorong yang paling mendekati
 // tiga permintaan sekaligus, yaitu gaya X, gaya Y, dan torsi, dengan batas 0..1 per pendorong.
+// Buffer kerja alokasi dipakai ulang. Dibangun ulang hanya bila daftar thruster berubah.
+let alokasiThRef = null;
+let alokasiX = new Float64Array(0);
+let alokasiY = new Float64Array(0);
+let alokasiT = new Float64Array(0);
+let alokasiNorm = new Float64Array(0);
+
+function siapkanBufferAlokasi(th) {
+    if (alokasiThRef === th && alokasiNorm.length === th.length) return;
+    alokasiThRef = th;
+    alokasiX = new Float64Array(th.length);
+    alokasiY = new Float64Array(th.length);
+    alokasiT = new Float64Array(th.length);
+    alokasiNorm = new Float64Array(th.length);
+}
+
+// Alokasi terpadu dengan coordinate descent dan batas keluaran 0..1 per pendorong.
+// Urutan operasi dan batas iterasi dipertahankan; hanya alokasi objek sementara yang dihilangkan.
 function alokasi(Fx, Fy, tau) {
     const th = fisika.th;
     for (const t of th) t.t = 0;
     if (th.length === 0) return;
 
-    // Torsi dinormalisasi menjadi satuan gaya memakai panjang karakteristik kapal
+    siapkanBufferAlokasi(th);
+
+    // Torsi dinormalisasi menjadi satuan gaya memakai panjang karakteristik kapal.
     const L = Math.max(C, AREA * C * 0.25);
-    const target = [Fx, Fy, tau / L];
+    const targetX = Fx, targetY = Fy, targetT = tau / L;
 
-    // Kontribusi setiap pendorong terhadap gaya X, gaya Y, dan torsi
-    const kolom = th.map(t => [
-        t.wdx * t.fmax,
-        t.wdy * t.fmax,
-        t.tq * t.fmax / L
-    ]);
-    const norm = kolom.map(c => c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+    // Kontribusi setiap pendorong terhadap gaya X, gaya Y, dan torsi.
+    for (let i = 0; i < th.length; i++) {
+        const t = th[i];
+        const x = t.wdx * t.fmax;
+        const y = t.wdy * t.fmax;
+        const z = t.tq * t.fmax / L;
+        alokasiX[i] = x;
+        alokasiY[i] = y;
+        alokasiT[i] = z;
+        alokasiNorm[i] = x * x + y * y + z * z;
+    }
 
-    // Residual = target - kontribusi yang sudah dialokasikan
-    const residual = [...target];
+    // Residual = target - kontribusi yang sudah dialokasikan.
+    let rx = targetX, ry = targetY, rt = targetT;
 
-    // Coordinate descent dengan batas keluaran 0..1 per pendorong
+    // Coordinate descent dengan batas keluaran 0..1 per pendorong.
     const MAKS_ITERASI = 100;
     const TOL_DELTA = 1e-6;
 
@@ -1487,28 +1512,21 @@ function alokasi(Fx, Fy, tau) {
         let deltaMaks = 0;
 
         for (let i = 0; i < th.length; i++) {
-            if (norm[i] < 1e-12) continue;
+            const norm = alokasiNorm[i];
+            if (norm < 1e-12) continue;
 
-            const c = kolom[i];
+            const cx = alokasiX[i], cy = alokasiY[i], ct = alokasiT[i];
             const lama = th[i].t;
-
-            const koreksi = (
-                c[0] * residual[0] +
-                c[1] * residual[1] +
-                c[2] * residual[2]
-            ) / norm[i];
-
+            const koreksi = (cx * rx + cy * ry + ct * rt) / norm;
             const baru = clamp(lama + koreksi, 0, 1);
             const delta = baru - lama;
 
             if (Math.abs(delta) < 1e-12) continue;
 
             th[i].t = baru;
-
-            residual[0] -= c[0] * delta;
-            residual[1] -= c[1] * delta;
-            residual[2] -= c[2] * delta;
-
+            rx -= cx * delta;
+            ry -= cy * delta;
+            rt -= ct * delta;
             deltaMaks = Math.max(deltaMaks, Math.abs(delta));
         }
 
@@ -1874,8 +1892,21 @@ function teksturUntuk(sumber, linear) {
     if (sumber instanceof HTMLImageElement && (!sumber.complete || sumber.naturalWidth === 0)) return null;
     t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
-    aturParameterTekstur(linear ? gl.LINEAR : gl.NEAREST);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sumber);
+
+    const lebar = sumber.naturalWidth || sumber.width;
+    const tinggi = sumber.naturalHeight || sumber.height;
+    const pot = lebar > 0 && tinggi > 0 &&
+        (lebar & (lebar - 1)) === 0 && (tinggi & (tinggi - 1)) === 0;
+    if (linear && pot) {
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    } else {
+        aturParameterTekstur(linear ? gl.LINEAR : gl.NEAREST);
+    }
     texCache.set(sumber, t);
     return t;
 }
@@ -2075,15 +2106,69 @@ function glApi(f, waktu, M, alpha) {
     });
 }
 
+// Cache komposit komponen statis kapal. Rumah/laras meriam dan api tetap dinamis.
+let kapalTeksturCache = { daftar: null, canvas: null, x: 0, y: 0, w: 0, h: 0 };
+
+function siapkanTeksturKapal() {
+    if (kapalTeksturCache.daftar === comps && kapalTeksturCache.canvas) return kapalTeksturCache;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+    for (const c of comps) {
+        if (c.visual) continue;
+        const s = sh(c);
+        const x = c.ox * C, y = c.oy * C;
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x + s.w * C);
+        maxY = Math.max(maxY, y + s.h * C);
+    }
+
+    if (!Number.isFinite(minX) || maxX <= minX || maxY <= minY) {
+        kapalTeksturCache = { daftar: comps, canvas: null, x: 0, y: 0, w: 0, h: 0 };
+        return kapalTeksturCache;
+    }
+
+    const lebar = Math.ceil(maxX - minX);
+    const tinggi = Math.ceil(maxY - minY);
+    const batasTekstur = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    // Kapal yang melampaui batas GPU memakai jalur lama agar tetap bisa dirender.
+    if (lebar > batasTekstur || tinggi > batasTekstur || lebar * tinggi > 16777216) {
+        kapalTeksturCache = { daftar: comps, canvas: null, x: minX, y: minY, w: lebar, h: tinggi };
+        return kapalTeksturCache;
+    }
+
+    const c = document.createElement('canvas');
+    c.width = lebar;
+    c.height = tinggi;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+
+    // Urutan gambar sama dengan urutan comps pada renderer sebelumnya.
+    for (const bagian of comps) {
+        if (bagian.visual) continue;
+        const s = sh(bagian);
+        g.drawImage(s.canvas, bagian.ox * C - minX, bagian.oy * C - minY, s.w * C, s.h * C);
+    }
+
+    kapalTeksturCache = { daftar: comps, canvas: c, x: minX, y: minY, w: c.width, h: c.height };
+    return kapalTeksturCache;
+}
+
 // Kapal di (x, y) = COM dengan rotasi th. Dipakai untuk kapal asli dan bayangan.
 function glKapalPada(x, y, th, alpha, sorot, efek) {
     if (!fisika) return;
     const f = fisika;
     const M = kali(kali(translasi(sx(x), sy(y)), skala(kamera.s)), rotasi(th));
-    for (const c of comps) {
-        if (c.visual) continue;   // rumah dan laras digambar oleh meriam
-        const s = sh(c);
-        kuadSprite(s.canvas, M, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C, alpha, false);
+    const cache = siapkanTeksturKapal();
+    if (cache.canvas) {
+        kuadSprite(cache.canvas, M, cache.x - f.cmx, cache.y - f.cmy, cache.w, cache.h, alpha, true);
+    } else {
+        // Fallback mempertahankan renderer per-komponen untuk kapal yang terlalu besar.
+        for (const c of comps) {
+            if (c.visual) continue;
+            const s = sh(c);
+            kuadSprite(s.canvas, M, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C, alpha, false);
+        }
     }
     glMeriam(f, M, alpha);
     if (sorot && garisTepi) {
@@ -2683,8 +2768,8 @@ window.ukurData = {};
 (function () {
     const NAMA = [
         'hitungFisika', 'buatGarisTepi',                       // saat membangun kapal
-        'langkah', 'updateMeriam', 'gambar', 'gambarGL', 'glJalur',
-        'glBayangan', 'glKapal', 'glPeluru', 'glKilatan',
+        'langkah', 'alokasi', 'updateMeriam', 'gambar', 'gambarGL', 'glJalur',
+        'glBayangan', 'glKapal', 'glKapalPada', 'glPeluru', 'glKilatan',
         'gambarBidikan', 'gambarPenandaTepi', 'gambarHUD'     // per frame
     ];
     for (const n of NAMA) {
@@ -2807,6 +2892,8 @@ window.ukurUkuranKapal = function () {
                 `Peluru aktif   : ${peluru.length}\n` +
                 `Kapal          : ${uk.bagian} bagian, ${uk.sel} sel\n` +
                 `updatePeluru   : rata ${rata('updatePeluru')} ms, maks ${maks('updatePeluru')}\n` +
+                `alokasi         : rata ${rata('alokasi')} ms, maks ${maks('alokasi')} ms\n` +
+                `glKapalPada     : rata ${rata('glKapalPada')} ms\n` +
                 `glPeluru        : rata ${rata('glPeluru')} ms, maks ${maks('glPeluru')}\n` +
                 `gambar (total) : rata ${rata('gambar')} ms\n` +
                 `DPR            : ${window.devicePixelRatio || 1}`;
