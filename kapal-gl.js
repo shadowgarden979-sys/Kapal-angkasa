@@ -437,6 +437,8 @@ let peluruCpu = new Float32Array(48 * 4096);   // 6 vertex x 8 float per peluru
 const PELURU_RING = 3;
 const peluruRing = [];
 let peluruRingIdx = 0;
+// Saat konteks WebGL dipulihkan, buffer lama tidak valid: ring dibuat ulang
+glCanvas.addEventListener('webglcontextrestored', () => { peluruRing.length = 0; peluruRingIdx = 0; });
 let peluruUpload = 0;   // byte yang diunggah frame terakhir (untuk panel)
 
 function pastikanKapasitasPeluru(nFloat) {
@@ -515,7 +517,8 @@ function glPeluru() {
         // Pindah ke buffer berikutnya dalam rotasi: buffer ini tidak dipakai frame sebelumnya
         peluruRingIdx = (peluruRingIdx + 1) % PELURU_RING;
         let slot = peluruRing[peluruRingIdx];
-        if (!slot || !gl.isBuffer(slot.buf)) { slot = { buf: gl.createBuffer(), cap: 0 }; peluruRing[peluruRingIdx] = slot; }
+        // gl.isBuffer dihapus dari jalur per frame: dialah dugaan penyebab stall di bnd
+        if (!slot) { slot = { buf: gl.createBuffer(), cap: 0 }; peluruRing[peluruRingIdx] = slot; }
         gl.bindBuffer(gl.ARRAY_BUFFER, slot.buf);
         tBnd = performance.now();
         // Buffer hanya dialokasi ulang saat kapasitas CPU bertambah
