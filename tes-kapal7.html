@@ -36,12 +36,12 @@ button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px s
 <script src="kapal-dasar.js?v=1"></script>
 <script src="kapal-bentuk.js?v=1"></script>
 <script src="kapal-fisika.js?v=1"></script>
-<script src="kapal-peluru.js?v=1"></script>
+<script src="kapal-peluru.js?v=2"></script>
 <script src="kapal-meriam.js?v=1"></script>
 <script src="kapal-pita.js?v=1"></script>
 <script src="kapal-kendali.js?v=1"></script>
 <script src="kapal-tampil.js?v=1"></script>
-<script src="kapal-gl.js?v=1"></script>
+<script src="kapal-gl.js?v=2"></script>
 <script src="kapal-suara.js?v=1"></script>
 <script src="kapal-ui.js?v=1"></script>
 <script>
@@ -143,7 +143,7 @@ window.ukurUkuranKapal = function () {
     tombol('+1000', () => tembakBanyak(1000));
     tombol('+5000', () => tembakBanyak(5000));
     tombol('+20000', () => tembakBanyak(20000));
-    tombol('Bersihkan', () => { peluru.length = 0; });
+    tombol('Bersihkan', () => { jumlahPeluru = 0; });
     const tombolBeku = tombol('Bekukan', () => {
         window.bekuKan = !window.bekuKan;
         tombolBeku.textContent = window.bekuKan ? 'Lanjut' : 'Bekukan';
@@ -271,7 +271,7 @@ window.ukurUkuranKapal = function () {
             riwayat.unshift(
                 `${jam} FPS${fps} dt${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} ` +
                 `jk${jkDetik} JS${js.toFixed(1)} glP${gp.toFixed(1)} upl${(peluruUpload / 1048576).toFixed(2)}MB ` +
-                `tgl${peluruDigambar}/${peluru.length} ` +
+                `tgl${peluruDigambar}/${jumlahPeluru} ` +
                 `flu${rFl.toFixed(1)} tul${rTl.toFixed(1)} unh${rUn.toFixed(1)} gbr${rGb.toFixed(1)} ` +
                 `prg${rPr.toFixed(1)} bnd${rBn.toFixed(1)} sub${rSb.toFixed(1)} atr${rAt.toFixed(1)} res${skalaGL}`
             );
@@ -282,7 +282,7 @@ window.ukurUkuranKapal = function () {
         const heap = performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(0) + 'MB' : 'n/a';
         panel.textContent =
             `FPS ${fps} | dt ${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} | jk ${jkDetik} | JS/f ${js.toFixed(1)} | glP ${gp.toFixed(1)} mak ${gpMaks.toFixed(1)} | updP ${up.toFixed(1)}\n` +
-            `upl ${(peluruUpload / 1048576).toFixed(2)}MB | tgl ${peluruDigambar}/${peluru.length} | flu ${rFl.toFixed(1)} tul ${rTl.toFixed(1)} unh ${rUn.toFixed(1)} gbr ${rGb.toFixed(1)} | res ${skalaGL}x\n` +
+            `upl ${(peluruUpload / 1048576).toFixed(2)}MB | tgl ${peluruDigambar}/${jumlahPeluru} | flu ${rFl.toFixed(1)} tul ${rTl.toFixed(1)} unh ${rUn.toFixed(1)} gbr ${rGb.toFixed(1)} | res ${skalaGL}x\n` +
             `prg ${rPr.toFixed(1)} | bnd ${rBn.toFixed(1)} | sub ${rSb.toFixed(1)} | atr ${rAt.toFixed(1)} | kapal ${uk.bagian}b ${uk.sel}s | GPU n/a | heap ${heap}`;
 
         requestAnimationFrame(tick);
