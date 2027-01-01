@@ -339,4 +339,3 @@ function alokasi(Fx, Fy, tau) {
         if (deltaMaks < TOL_DELTA) break;
     }
 }
-

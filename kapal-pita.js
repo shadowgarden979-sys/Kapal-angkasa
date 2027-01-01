@@ -196,4 +196,3 @@ function resetGerak() {
     kapal.jarakRem = 0;
     kapal.titikMulaiRem = null;
 }
-

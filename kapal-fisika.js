@@ -221,4 +221,3 @@ function langkah(dt) {
     kapal.Fx = Fx; kapal.Fy = Fy;
     kapal.pDem = pDem; kapal.pAv = pAv;
 }
-

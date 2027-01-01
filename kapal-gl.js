@@ -1,0 +1,532 @@
+// kapal-gl.js | versi 1 | Render WebGL: latar, grid, jalur, bayangan, kapal, meriam, peluru, kilatan
+// Canvas WebGL (#kanvas-gl) ada di bawah. Canvas 2D (#kanvas) ada di atas, untuk tanda rem, bidikan,
+// penanda tepi, dan HUD. Pointer hanya ditangani canvas 2D.
+// Urutan layer mengikuti versi Canvas 2D. Perbedaan yang diketahui:
+//  - peluru: satu program shader per peluru (jejak dan sprite dihitung di shader, tanpa PNG)
+//  - jalur: diisi opaque ke FBO lalu dikomposit sekali dengan PITA_ALPHA (tanpa alpha ganda di sambungan)
+//  - jejak peluru tanpa ujung bulat
+// Satuan: piksel layar (CSS px, DPR 1, sama dengan canvas 2D).
+
+const glCanvas = document.getElementById('kanvas-gl');
+let gl = null, prog = null, uLokasiRes = null, bufGL = null;
+let progPeluru = null, uLokasiResPeluru = null;
+let glHilang = false;
+let texCache = new WeakMap();
+let texPutih = null, texFbo = null, fbo = null, fboUkuran = [0, 0];
+
+const VS = `
+attribute vec2 aPos;
+attribute vec2 aUV;
+attribute vec4 aCol;
+uniform vec2 uRes;
+varying vec2 vUV;
+varying vec4 vCol;
+void main() {
+    vUV = aUV;
+    vCol = aCol;
+    gl_Position = vec4(aPos.x / uRes.x * 2.0 - 1.0, 1.0 - aPos.y / uRes.y * 2.0, 0.0, 1.0);
+}`;
+const FS = `
+precision mediump float;
+uniform sampler2D uTex;
+varying vec2 vUV;
+varying vec4 vCol;
+void main() {
+    gl_FragColor = texture2D(uTex, vUV) * vCol;
+}`;
+
+// Peluru: untuk tiap vertex, aUV = (a, b) dalam px dari kepala (a ke arah ekor, b ke samping),
+// aCol = (panjang jejak, setengah lebar jejak, lebar sprite, tinggi sprite).
+const FS_PELURU = `
+precision mediump float;
+varying vec2 vUV;
+varying vec4 vCol;
+void main() {
+    float L = vCol.x, hw = vCol.y, lw = vCol.z, lh = vCol.w;
+    float a = vUV.x, b = vUV.y;
+    // Jejak: gradasi premultiplied 0 -> 0,35 -> 1, sama dengan Canvas 2D lama
+    vec4 P0 = vec4(0.95, 0.95 * 200.0 / 255.0, 0.95 * 110.0 / 255.0, 0.95);
+    vec4 P1 = vec4(0.5, 0.5 * 140.0 / 255.0, 0.5 * 40.0 / 255.0, 0.5);
+    vec4 P2 = vec4(0.0);
+    vec4 jej = vec4(0.0);
+    if (L > 0.0 && a >= 0.0 && a <= L) {
+        float s = a / L;
+        vec4 jc = s < 0.35 ? mix(P0, P1, s / 0.35) : mix(P1, P2, (s - 0.35) / 0.65);
+        jej = jc * clamp(hw - abs(b) + 0.5, 0.0, 1.0);
+    }
+    // Sprite peluru: persegi panjang terang di kepala
+    float sp = clamp(lw * 0.5 - abs(b) + 0.5, 0.0, 1.0) * clamp(lh * 0.5 - abs(a) + 0.5, 0.0, 1.0);
+    vec3 sc = vec3(253.0, 230.0, 138.0) / 255.0;
+    gl_FragColor = vec4(sc * sp, sp) + jej * (1.0 - sp);
+}`;
+
+// ---------- Matriks 2D: [a, b, c, d, e, f], sama dengan canvas ----------
+const ID = [1, 0, 0, 1, 0, 0];
+function translasi(tx, ty) { return [1, 0, 0, 1, tx, ty]; }
+function skala(s) { return [s, 0, 0, s, 0, 0]; }
+function rotasi(t) { const c = Math.cos(t), s = Math.sin(t); return [c, s, -s, c, 0, 0]; }
+// Hasil = A lalu B diterapkan dulu (sama dengan ctx.transform berurutan)
+function kali(A, B) {
+    return [
+        A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1],
+        A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3],
+        A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]
+    ];
+}
+function terapkan(M, x, y) { return [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]]; }
+
+// Warna premultiplied: rgb sudah dikali alpha
+function warna(r, g, b, a) { return [r / 255 * a, g / 255 * a, b / 255 * a, a]; }
+
+// ---------- Inisialisasi ----------
+function buatShader(tipe, sumber) {
+    const s = gl.createShader(tipe);
+    gl.shaderSource(s, sumber);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+}
+
+function inisialisasiGL() {
+    gl = glCanvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: true })
+        || glCanvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: true });
+    if (!gl) throw new Error('WebGL tidak tersedia di browser ini');
+    const p = gl.createProgram();
+    gl.attachShader(p, buatShader(gl.VERTEX_SHADER, VS));
+    gl.attachShader(p, buatShader(gl.FRAGMENT_SHADER, FS));
+    gl.bindAttribLocation(p, 0, 'aPos');
+    gl.bindAttribLocation(p, 1, 'aUV');
+    gl.bindAttribLocation(p, 2, 'aCol');
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    prog = p;
+    gl.useProgram(p);
+    uLokasiRes = gl.getUniformLocation(p, 'uRes');
+    gl.uniform1i(gl.getUniformLocation(p, 'uTex'), 0);
+
+    bufGL = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufGL);
+    gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
+    gl.enableVertexAttribArray(2);
+
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    const pp = gl.createProgram();
+    gl.attachShader(pp, buatShader(gl.VERTEX_SHADER, VS));
+    gl.attachShader(pp, buatShader(gl.FRAGMENT_SHADER, FS_PELURU));
+    gl.bindAttribLocation(pp, 0, 'aPos');
+    gl.bindAttribLocation(pp, 1, 'aUV');
+    gl.bindAttribLocation(pp, 2, 'aCol');
+    gl.linkProgram(pp);
+    if (!gl.getProgramParameter(pp, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pp));
+    progPeluru = pp;
+    uLokasiResPeluru = gl.getUniformLocation(pp, 'uRes');
+
+    texPutih = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texPutih);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    aturParameterTekstur(gl.NEAREST);
+    fbo = null; texFbo = null; fboUkuran = [0, 0];
+    texCache = new WeakMap();
+}
+
+function aturParameterTekstur(filter) {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+
+// Tekstur dari sumber (canvas atau gambar). Dibuat sekali, disimpan di cache.
+function teksturUntuk(sumber, linear) {
+    let t = texCache.get(sumber);
+    if (t) return t;
+    if (sumber instanceof HTMLImageElement && (!sumber.complete || sumber.naturalWidth === 0)) return null;
+    t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    aturParameterTekstur(linear ? gl.LINEAR : gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sumber);
+    texCache.set(sumber, t);
+    return t;
+}
+
+function pastikanFBO() {
+    if (fbo && fboUkuran[0] === W && fboUkuran[1] === H) return;
+    if (!fbo) { fbo = gl.createFramebuffer(); texFbo = gl.createTexture(); }
+    gl.bindTexture(gl.TEXTURE_2D, texFbo);
+    aturParameterTekstur(gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texFbo, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    fboUkuran = [W, H];
+}
+
+// ---------- Batch titik ----------
+// Setiap titik: x, y, u, v, r, g, b, a (8 angka, 32 byte). Batch diputus saat tekstur berganti,
+// jadi urutan gambar tetap sama dengan Canvas 2D.
+let buf = new Float32Array(1 << 16), nBuf = 0, curTex = null;
+
+function tulis(a) {
+    if (nBuf + a.length > buf.length) {
+        const b = new Float32Array(buf.length * 2);
+        b.set(buf);
+        buf = b;
+    }
+    buf.set(a, nBuf);
+    nBuf += a.length;
+}
+
+function flush() {
+    if (nBuf === 0 || !curTex) { nBuf = 0; return; }
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufGL);
+    gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, nBuf), gl.STREAM_DRAW);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 8);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
+    gl.bindTexture(gl.TEXTURE_2D, curTex);
+    gl.drawArrays(gl.TRIANGLES, 0, nBuf / 8);
+    nBuf = 0;
+}
+
+function pakai(tex) {
+    if (tex !== curTex) { flush(); curTex = tex; }
+}
+
+function vert(x, y, u, v, c) { return [x, y, u, v, c[0], c[1], c[2], c[3]]; }
+function segitiga(a, b, c) { tulis(a); tulis(b); tulis(c); }
+
+// Persegi panjang lokal (x, y, w, h) dikali matriks M. uv: sudut kiri-atas dan kanan-bawah.
+function kuadMatriks(M, x, y, w, h, u0, v0, u1, v1, c) {
+    const p0 = terapkan(M, x, y), p1 = terapkan(M, x + w, y);
+    const p2 = terapkan(M, x + w, y + h), p3 = terapkan(M, x, y + h);
+    const a = vert(p0[0], p0[1], u0, v0, c);
+    const b = vert(p1[0], p1[1], u1, v0, c);
+    const d = vert(p2[0], p2[1], u1, v1, c);
+    const e = vert(p3[0], p3[1], u0, v1, c);
+    segitiga(a, b, d);
+    segitiga(a, d, e);
+}
+
+// Sprite dengan tekstur. alpha dikali ke warna (premultiplied).
+function kuadSprite(src, M, x, y, w, h, alpha, linear, uv) {
+    const tex = teksturUntuk(src, linear);
+    if (!tex) return;
+    pakai(tex);
+    const u = uv || [0, 0, 1, 1];
+    kuadMatriks(M, x, y, w, h, u[0], u[1], u[2], u[3], [alpha, alpha, alpha, alpha]);
+}
+
+// Persegi berwarna di layar (tanpa tekstur)
+function kotakWarna(x, y, w, h, c) {
+    pakai(texPutih);
+    kuadMatriks(ID, x, y, w, h, 0, 0, 0, 0, c);
+}
+
+// Segmen garis tebal dengan warna di tiap ujung (warna diinterpolasi)
+function segmenGL(ax, ay, bx, by, hw, ca, cb) {
+    const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+    if (L < 1e-9) return;
+    const nx = -dy / L * hw, ny = dx / L * hw;
+    const A = vert(ax + nx, ay + ny, 0, 0, ca);
+    const B = vert(ax - nx, ay - ny, 0, 0, ca);
+    const C2 = vert(bx - nx, by - ny, 0, 0, cb);
+    const D = vert(bx + nx, by + ny, 0, 0, cb);
+    segitiga(A, B, C2);
+    segitiga(A, C2, D);
+}
+
+// Lingkaran untuk sambungan dan ujung bulat pada jalur
+function lingkaranGL(x, y, r, c) {
+    // Jumlah segmen mengikuti jari-jari supaya lingkaran besar tidak terlihat bersegi
+    const N = Math.min(160, Math.max(16, Math.ceil(r * 0.75)));
+    let px = x + r, py = y;
+    for (let k = 1; k <= N; k++) {
+        const a = k / N * Math.PI * 2;
+        const nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r;
+        segitiga(vert(x, y, 0, 0, c), vert(px, py, 0, 0, c), vert(nx, ny, 0, 0, c));
+        px = nx; py = ny;
+    }
+}
+
+// ---------- Layer ----------
+function glGrid() {
+    const step = 160;
+    const x0 = Math.floor(dariSX(0) / step) * step, x1 = dariSX(W);
+    const y0 = Math.floor(dariSY(0) / step) * step, y1 = dariSY(H);
+    const c = warna(120, 130, 160, 0.10);
+    for (let x = x0; x <= x1; x += step) kotakWarna(sx(x) - 0.5, 0, 1, H, c);
+    for (let y = y0; y <= y1; y += step) kotakWarna(0, sy(y) - 0.5, W, 1, c);
+}
+
+// Jalur: diisi opaque ke FBO, lalu dikomposit sekali dengan PITA_ALPHA
+function jalurGL(list, rgb) {
+    if (!list || list.length < 2) return;
+    const hw = LEBAR_PITA * kamera.s / 2;
+    const pts = list.map(p => [sx(p.x), sy(p.y)]);
+    const opak = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1];
+
+    flush();
+    pastikanFBO();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    pakai(texPutih);
+    for (let i = 0; i < pts.length - 1; i++) segmenGL(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], hw, opak, opak);
+    for (const p of pts) lingkaranGL(p[0], p[1], hw, opak);
+    flush();
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    // Tekstur FBO: baris atas layar = v 1
+    pakai(texFbo);
+    const a = [PITA_ALPHA, PITA_ALPHA, PITA_ALPHA, PITA_ALPHA];
+    kuadMatriks(ID, 0, 0, W, H, 0, 1, 1, 0, a);
+}
+
+function glJalur() {
+    if (!fisika) return;
+    if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
+        jalurGL(previewList(), [147, 197, 253]);
+        return;
+    }
+    if (kapal.target && kapal.rute.length >= 2) jalurGL(sisaRuteDepan(), [253, 224, 71]);
+}
+
+// Atlas: semua sprite sel kapal digabung ke satu canvas. Dibangun ulang hanya saat comps berganti.
+let atlasKomp = null, atlasCanvas = null, atlasPeta = null;
+function pastikanAtlas() {
+    if (atlasKomp === comps && atlasCanvas) return;
+    const peta = new Map(), daftar = [];
+    let lebarMaks = 2048;
+    for (const c of comps) {
+        if (c.visual) continue;
+        const cv = sh(c).canvas;
+        if (!peta.has(cv)) { peta.set(cv, null); daftar.push(cv); lebarMaks = Math.max(lebarMaks, cv.width); }
+    }
+    daftar.sort((a, b) => b.height - a.height);
+    let x = 0, y = 0, rowH = 0;
+    for (const cv of daftar) {
+        if (x + cv.width > lebarMaks) { x = 0; y += rowH; rowH = 0; }
+        peta.set(cv, { x, y, w: cv.width, h: cv.height });
+        x += cv.width;
+        rowH = Math.max(rowH, cv.height);
+    }
+    const cnv = document.createElement('canvas');
+    cnv.width = lebarMaks;
+    cnv.height = Math.max(1, y + rowH);
+    const c2 = cnv.getContext('2d');
+    c2.imageSmoothingEnabled = false;
+    for (const [cv, r] of peta) c2.drawImage(cv, r.x, r.y);
+    atlasCanvas = cnv;
+    atlasPeta = peta;
+    atlasKomp = comps;
+}
+
+// Meriam: rumah dan tiga laras, di dalam bingkai kapal
+function glMeriam(f, M, alpha) {
+    for (const c of daftarAlas()) {
+        const t = turretDari(c);
+        const p = pusatPutar(c);
+        const mundurRumah = mundurMeriam(t.rumahT, MERIAM_RECOIL_RUMAH);
+        const Mt = kali(kali(M, translasi(p.x, p.y)), rotasi(t.sudut));
+        const r = gbr.rumah96x96;
+        if (r) kuadSprite(r, Mt, -48, -48 + mundurRumah, r.naturalWidth, r.naturalHeight, alpha, false);
+        const geser = [-MERIAM_JARAK_LARAS, 0, MERIAM_JARAK_LARAS];
+        const L = gbr.laras96x144;
+        for (let i = 0; i < 3; i++) {
+            if (!L) break;
+            const mundur = mundurRumah + mundurMeriam(t.recoilT[i], MERIAM_RECOIL_LARAS);
+            kuadSprite(L, Mt, -48 + geser[i], MERIAM_UJUNG_LARAS_Y + mundur, L.naturalWidth, L.naturalHeight, alpha, false);
+        }
+    }
+}
+
+// Api pendorong: frame dari sheet, dipotong seperti di Canvas 2D lama
+function glApi(f, waktu, M, alpha) {
+    f.th.forEach(t => {
+        const intensitas = clamp(t.api, 0, 1);
+        if (intensitas < API_AMBANG) return;
+        const utama = t.tipe === 'utama';
+        const img = gbr[utama ? 'apiUtama' : 'apiSamping'];
+        const fw = utama ? FRAME_W_UTAMA : FRAME_W_SAMPING;
+        const fh = utama ? FRAME_H_UTAMA : FRAME_H_SAMPING;
+        if (!img || img.naturalWidth !== fw * JUMLAH_FRAME) return;
+
+        const frame = (Math.floor(waktu / 1000 * API_FPS) + t.fase) % JUMLAH_FRAME;
+        const fraksi = API_PANJANG_MIN + (1 - API_PANJANG_MIN) * intensitas;
+        const goyang = Math.sin(waktu * 0.008 + t.fase * 0.5) * 0.3;
+        const rot = Math.sin(waktu * 0.01 + t.fase) * (0.5 * Math.PI / 180);
+        const pudar = clamp(intensitas / API_PUDAR_BATAS, 0, 1);
+
+        const lebarTampil = Math.max(4, (t.nw || NOZZLE_DEFAULT_PX) - API_SISI * 2);
+        const skala_ = lebarTampil / fw;
+        const srcY = fh * (1 - fraksi);
+        const srcH = fh * fraksi;
+        const tinggiTampil = srcH * skala_;
+
+        const Mt = kali(kali(M, translasi(t.ax, t.ay)), rotasi(Math.atan2(-t.ex, t.ey) + rot));
+        const uv = [
+            frame * fw / img.naturalWidth, srcY / img.naturalHeight,
+            (frame * fw + fw) / img.naturalWidth, (srcY + srcH) / img.naturalHeight
+        ];
+        kuadSprite(img, Mt, -lebarTampil / 2 + goyang, 0, lebarTampil, tinggiTampil, alpha * 0.9 * pudar, false, uv);
+    });
+}
+
+// Kapal di (x, y) = COM dengan rotasi th. Dipakai untuk kapal asli dan bayangan.
+function glKapalPada(x, y, th, alpha, sorot, efek) {
+    if (!fisika) return;
+    const f = fisika;
+    const M = kali(kali(translasi(sx(x), sy(y)), skala(kamera.s)), rotasi(th));
+    // Semua sprite sel ada di satu atlas: satu tekstur, satu batch, urutan tetap sama
+    pastikanAtlas();
+    const tAtlas = teksturUntuk(atlasCanvas, false);
+    if (tAtlas) {
+        pakai(tAtlas);
+        const AW = atlasCanvas.width, AH = atlasCanvas.height;
+        const al = [alpha, alpha, alpha, alpha];
+        for (const c of comps) {
+            if (c.visual) continue;   // rumah dan laras digambar oleh meriam
+            const s = sh(c);
+            const r = atlasPeta.get(s.canvas);
+            kuadMatriks(M, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C,
+                r.x / AW, r.y / AH, (r.x + r.w) / AW, (r.y + r.h) / AH, al);
+        }
+    }
+    glMeriam(f, M, alpha);
+    if (sorot && garisTepi) {
+        kuadSprite(garisTepi.img, M, garisTepi.x, garisTepi.y, garisTepi.img.width, garisTepi.img.height, alpha, false);
+    }
+    if (efek) glApi(f, performance.now(), M, alpha);
+}
+
+function glBayangan() {
+    if (!fisika) return;
+    if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
+        const list = previewList();
+        const last = list[list.length - 1];
+        const prev = list[list.length - 2];
+        const jauhDariPrev = dist(last, prev) > 0.5;
+        const th = jauhDariPrev ? arahKe(last.x - prev.x, last.y - prev.y) : kapal.th;
+        glKapalPada(last.x, last.y, th, BAYANGAN_ALPHA, false, false);
+    }
+    if (kapal.target) {
+        glKapalPada(kapal.target.x, kapal.target.y, kapal.target.th, alphaBayangan(), false, false);
+    }
+}
+
+function glKapal() {
+    if (!fisika) return;
+    const sorot = kapalDisorot || (ptr && ptr.aksi === 'tunggu');
+    glKapalPada(kapal.x, kapal.y, kapal.th, 1, sorot, true);
+}
+
+// Peluru: satu quad per peluru, dihitung di CPU dan diberi bentuk di shader
+let peluruDigambar = 0;
+function glPeluru() {
+    peluruDigambar = 0;
+    if (peluru.length === 0) return;
+    flush();
+    gl.useProgram(progPeluru);
+    gl.uniform2f(uLokasiResPeluru, W, H);
+    nBuf = 0;
+    // Ukuran tetap dalam piksel layar, tidak mengikuti zoom
+    const skala = kamera.s;
+    const lw = PELURU_LEBAR_M * skala;
+    const lh = PELURU_TINGGI_M * skala;
+    const hw = JEJAK_LEBAR_M * skala / 2;
+    const bw = Math.max(hw, lw / 2) + 1;
+    for (const b of peluru) {
+        if (lh < 1) break;   // semua peluru memakai ukuran sama: kalau tidak kelihatan, tidak digambar
+        const hx = sx(b.x), hy = sy(b.y);
+        const vsx = b.vx * kamera.s, vsy = b.vy * kamera.s;
+        const kec = Math.hypot(vsx, vsy);
+        // e: arah dari kepala ke ekor; p: tegak lurus e
+        const ex = kec > 1e-9 ? -vsx / kec : 0, ey = kec > 1e-9 ? -vsy / kec : 1;
+        const px = -ey, py = ex;
+        const usia = Math.min(PELURU_UMUR - b.umur, JEJAK_DETIK);
+        const L = kec * Math.max(0, usia);
+        // Culling: peluru yang seluruh jejak dan spritenya di luar layar tidak digambar
+        const m = bw + lh + 2;
+        const tx = hx + ex * L, ty = hy + ey * L;
+        if (Math.max(hx, tx) + m < 0 || Math.min(hx, tx) - m > W ||
+            Math.max(hy, ty) + m < 0 || Math.min(hy, ty) - m > H) continue;
+        peluruDigambar++;
+        const a0 = -lh / 2 - 1, a1 = Math.max(L, lh / 2) + 1;
+        const c = [L, hw, lw, lh];
+        const ttk = (a, bb) => vert(hx + ex * a + px * bb, hy + ey * a + py * bb, a, bb, c);
+        segitiga(ttk(a0, -bw), ttk(a1, -bw), ttk(a1, bw));
+        segitiga(ttk(a0, -bw), ttk(a1, bw), ttk(a0, bw));
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufGL);
+    gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, nBuf), gl.STREAM_DRAW);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 8);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
+    gl.drawArrays(gl.TRIANGLES, 0, nBuf / 8);
+    nBuf = 0;
+    gl.useProgram(prog);
+    curTex = null;
+}
+
+// Kilatan moncong dalam koordinat layar, seperti di Canvas 2D lama
+function glKilatan() {
+    for (const f of efekKilatan) {
+        if (!f.img.complete || f.img.naturalWidth === 0) continue;
+        const X = sx(f.x), Y = sy(f.y);
+        const maju = f.img.naturalHeight * KILATAN_SKALA * KILATAN_MAJU * kamera.s;
+        const w = Math.max(f.img.naturalWidth * KILATAN_SKALA * kamera.s, 3);
+        const h = Math.max(f.img.naturalHeight * KILATAN_SKALA * kamera.s, 4);
+        const M = kali(translasi(X + Math.cos(f.ang) * maju, Y + Math.sin(f.ang) * maju), rotasi(f.ang + Math.PI / 2));
+        kuadSprite(f.img, M, -w / 2, -h / 2, w, h, Math.max(0, f.life / KILATAN_DURASI), true);
+    }
+}
+
+// Satu frame penuh di WebGL
+function gambarGL() {
+    if (!gl || glHilang) return;
+    if (glCanvas.width !== W || glCanvas.height !== H) {
+        glCanvas.width = W;
+        glCanvas.height = H;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(7 / 255, 8 / 255, 13 / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(prog);
+    gl.uniform2f(uLokasiRes, W, H);
+    nBuf = 0;
+    curTex = null;
+
+    glGrid();
+    glJalur();
+    if (fisika) {
+        glBayangan();
+        glKapal();
+    }
+    glPeluru();
+    glKilatan();
+    flush();
+}
+
+// ---------- Konteks hilang dan kembali ----------
+glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); glHilang = true; });
+glCanvas.addEventListener('webglcontextrestored', () => {
+    try { inisialisasiGL(); glHilang = false; }
+    catch (err) { tampilPesan('WebGL gagal dipulihkan: ' + err.message); }
+});
+
+try {
+    inisialisasiGL();
+} catch (err) {
+    gl = null;
+    glCanvas.style.display = 'none';
+    // Pesan ditampilkan setelah aset dimuat (tampilPesan belum tentu siap saat skrip ini dimuat)
+    window.addEventListener('load', () => tampilPesan('Tidak bisa memulai WebGL: ' + err.message));
+}

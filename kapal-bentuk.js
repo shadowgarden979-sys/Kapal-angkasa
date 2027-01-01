@@ -193,4 +193,3 @@ function bentukDariDesain(d) {
     }
     return { list, galat };
 }
-

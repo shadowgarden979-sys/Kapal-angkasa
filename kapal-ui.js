@@ -5,7 +5,7 @@
 // 12. DAFTAR DAN MODAL
 // ==========================================
 function bacaDaftar() {
-    if (location.protocol === 'file:') return Promise.resolve({ kind: 'file' });
+    
     return fetch(FILE_DAFTAR, { cache: 'no-store' })
         .then(r => {
             if (r.status === 404) return { kind: 'tidak_ada' };

@@ -233,4 +233,3 @@ const sx = x => (x - kamera.x) * kamera.s + W / 2;
 const sy = y => (y - kamera.y) * kamera.s + H / 2;
 const dariSX = v => (v - W / 2) / kamera.s + kamera.x;
 const dariSY = v => (v - H / 2) / kamera.s + kamera.y;
-

@@ -148,4 +148,3 @@ function updateSuara() {
 
     jadwalkanKlip();
 }
-

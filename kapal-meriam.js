@@ -143,41 +143,7 @@ function updateMeriam(dt) {
 }
 
 // Rumah dan tiga laras, digambar di dalam bingkai kapal (sudah di-translate dan di-rotate kapal)
-function gambarMeriam(f) {
-    for (const c of daftarAlas()) {
-        const t = turretDari(c);
-        const p = pusatPutar(c);
-        const mundurRumah = mundurMeriam(t.rumahT, MERIAM_RECOIL_RUMAH);
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(t.sudut);
-        ctx.drawImage(gbr.rumah96x96, -48, -48 + mundurRumah);
-        const geser = [-MERIAM_JARAK_LARAS, 0, MERIAM_JARAK_LARAS];
-        for (let i = 0; i < 3; i++) {
-            const mundur = mundurRumah + mundurMeriam(t.recoilT[i], MERIAM_RECOIL_LARAS);
-            ctx.drawImage(gbr.laras96x144, -48 + geser[i], MERIAM_UJUNG_LARAS_Y + mundur);
-        }
-        ctx.restore();
-    }
-}
-
 // Kilatan moncong dalam koordinat dunia, seperti di tes-meriam3
-function gambarKilatan() {
-    for (const f of efekKilatan) {
-        if (!f.img.complete || f.img.naturalWidth === 0) continue;
-        const X = sx(f.x), Y = sy(f.y);
-        const maju = f.img.naturalHeight * KILATAN_SKALA * KILATAN_MAJU * kamera.s;
-        ctx.save();
-        ctx.translate(X + Math.cos(f.ang) * maju, Y + Math.sin(f.ang) * maju);
-        ctx.rotate(f.ang + Math.PI / 2);
-        ctx.globalAlpha = Math.max(0, f.life / KILATAN_DURASI);
-        const w = Math.max(f.img.naturalWidth * KILATAN_SKALA * kamera.s, 3);
-        const h = Math.max(f.img.naturalHeight * KILATAN_SKALA * kamera.s, 4);
-        ctx.drawImage(f.img, -w / 2, -h / 2, w, h);
-        ctx.restore();
-    }
-}
-
 // Orbit tipis dan ikon crosshair
 function gambarBidikan() {
     if (!bidikan.aktif || !fisika) return;

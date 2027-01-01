@@ -79,35 +79,7 @@ function buatGarisTepi() {
 // ==========================================
 // 10. GAMBAR
 // ==========================================
-function gambarGrid() {
-    const step = 160;
-    const x0 = Math.floor(dariSX(0) / step) * step, x1 = dariSX(W);
-    const y0 = Math.floor(dariSY(0) / step) * step, y1 = dariSY(H);
-    ctx.save();
-    ctx.strokeStyle = 'rgba(120,130,160,0.10)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = x0; x <= x1; x += step) { ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), H); }
-    for (let y = y0; y <= y1; y += step) { ctx.moveTo(0, sy(y)); ctx.lineTo(W, sy(y)); }
-    ctx.stroke();
-    ctx.restore();
-}
-
 // Pita: garis tebal selebar kanvas kapal. Lebarnya ikut zoom.
-function gambarPita(list, warna) {
-    if (!list || list.length < 2) return;
-    ctx.save();
-    ctx.strokeStyle = warna;
-    ctx.globalAlpha = PITA_ALPHA;
-    ctx.lineWidth = LEBAR_PITA * kamera.s;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    list.forEach((p, i) => { const X = sx(p.x), Y = sy(p.y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
-    ctx.stroke();
-    ctx.restore();
-}
-
 // Tanda titik mulai rem di pita (hanya saat rute aktif)
 function gambarTandaRem() {
     if (!kapal.target || !kapal.titikMulaiRem) return;
@@ -123,108 +95,11 @@ function gambarTandaRem() {
     ctx.restore();
 }
 
-function gambarJalur() {
-    if (!fisika) return;
-    if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
-        gambarPita(previewList(), 'rgba(147,197,253,1)');
-        return;
-    }
-    if (kapal.target && kapal.rute.length >= 2) {
-        gambarPita(sisaRuteDepan(), 'rgba(253,224,71,1)');
-        gambarTandaRem();
-    }
-}
-
 // Api pendorong dari sheet frame. Frame dipilih berdasarkan waktu, tiap pendorong beda fase.
 // Panjang mengikuti intensitas yang sudah dihaluskan (t.api): saat gaya turun, api memendek lalu memudar.
 // Pangkal api tetap di lubang semburan. Lebar api = lebar nozzle - 2 px (1 px tiap sisi).
 // Dipanggil di dalam transformasi kapal, jadi koordinatnya dalam satuan dunia.
-function gambarApi(f, waktu) {
-    f.th.forEach(t => {
-        const intensitas = clamp(t.api, 0, 1);
-        if (intensitas < API_AMBANG) return;
-
-        const utama = t.tipe === 'utama';
-        const img = gbr[utama ? 'apiUtama' : 'apiSamping'];
-        const fw = utama ? FRAME_W_UTAMA : FRAME_W_SAMPING;
-        const fh = utama ? FRAME_H_UTAMA : FRAME_H_SAMPING;
-        if (!img || img.naturalWidth !== fw * JUMLAH_FRAME) return;
-
-        // Frame aktif: berputar sesuai API_FPS, dengan fase per pendorong
-        const frame = (Math.floor(waktu / 1000 * API_FPS) + t.fase) % JUMLAH_FRAME;
-
-        // Panjang: dari API_PANJANG_MIN saat hampir padam sampai penuh saat gaya maksimum
-        const fraksi = API_PANJANG_MIN + (1 - API_PANJANG_MIN) * intensitas;
-        // Goyang dan putar sangat kecil, supaya api tidak terlihat seperti stiker
-        const goyang = Math.sin(waktu * 0.008 + t.fase * 0.5) * 0.3;
-        const rot = Math.sin(waktu * 0.01 + t.fase) * (0.5 * Math.PI / 180);
-        // Transparansi turun saat intensitas di bawah API_PUDAR_BATAS
-        const pudar = clamp(intensitas / API_PUDAR_BATAS, 0, 1);
-
-        const lebarTampil = Math.max(4, (t.nw || NOZZLE_DEFAULT_PX) - API_SISI * 2);
-        const skala = lebarTampil / fw;
-        const srcY = fh * (1 - fraksi);      // potong dari bawah, pangkal tetap di nozzle
-        const srcH = fh * fraksi;
-        const tinggiTampil = srcH * skala;
-
-        ctx.save();
-        ctx.globalAlpha = 0.9 * pudar;
-        ctx.translate(t.ax, t.ay);
-        ctx.rotate(Math.atan2(-t.ex, t.ey) + rot);
-        ctx.drawImage(img, frame * fw, srcY, fw, srcH,
-                      -lebarTampil / 2 + goyang, 0, lebarTampil, tinggiTampil);
-        ctx.restore();
-    });
-}
-
 // Gambar kapal di posisi (x, y) = COM, dengan rotasi th. Dipakai untuk kapal asli dan bayangan.
-function gambarKapalPada(x, y, th, alpha, sorot, efek) {
-    if (!fisika) return;
-    const f = fisika;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(sx(x), sy(y));
-    ctx.scale(kamera.s, kamera.s);
-    ctx.rotate(th);
-    ctx.imageSmoothingEnabled = false;
-
-    for (const c of comps) {
-        if (c.visual) continue;   // rumah dan laras digambar oleh meriam, ikut berputar
-        const s = sh(c);
-        ctx.drawImage(s.canvas, c.ox * C - f.cmx, c.oy * C - f.cmy, s.w * C, s.h * C);
-    }
-    gambarMeriam(f);
-
-    // Garis tepi: satu gambar, bukan per sel
-    if (sorot && garisTepi) ctx.drawImage(garisTepi.img, garisTepi.x, garisTepi.y);
-
-    if (efek) gambarApi(f, performance.now());
-    ctx.restore();
-}
-
-function gambarBayangan() {
-    if (!fisika) return;
-    // Pratinjau saat sedang menggambar rute
-    if (ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1) {
-        const list = previewList();
-        const last = list[list.length - 1];
-        const prev = list[list.length - 2];
-        const jauhDariPrev = dist(last, prev) > 0.5;
-        const th = jauhDariPrev ? arahKe(last.x - prev.x, last.y - prev.y) : kapal.th;
-        gambarKapalPada(last.x, last.y, th, BAYANGAN_ALPHA, false, false);
-    }
-    // Titik henti yang sudah dipasang
-    if (kapal.target) {
-        gambarKapalPada(kapal.target.x, kapal.target.y, kapal.target.th, alphaBayangan(), false, false);
-    }
-}
-
-function gambarKapal() {
-    if (!fisika) return;
-    const sorot = kapalDisorot || (ptr && ptr.aksi === 'tunggu');
-    gambarKapalPada(kapal.x, kapal.y, kapal.th, 1, sorot, true);
-}
-
 // Format jarak untuk penanda: meter di bawah 1000 m, km dengan satu desimal bila perlu di atasnya.
 function formatJarak(d) {
     if (d < 1000) return Math.round(d) + ' m';
@@ -286,7 +161,7 @@ function gambarHUD() {
         const aktif = fisika.th.filter(t => t.t > 0.05).length;
         baris.push('Kapal: ' + kapal.namaDesain);
         baris.push('Massa: ' + Math.round(fisika.m / 1000).toLocaleString('id-ID') + ' ton');
-        baris.push('Inersia: ' + (fisika.I / 1e12).toFixed(1) + ' x 10^12 kg·m²');
+        baris.push('Inersia: ' + (fisika.I / 1e9).toFixed(1) + ' x 10^9 kg·m²');
         baris.push('Torsi samping maks: ' + (fisika.tauSamping / 1e6).toFixed(1) + ' juta N·m');
         baris.push('Percepatan putar maks: ' + fisika.aPutar.toFixed(4) + ' rad/s²');
         baris.push('Laju putar tunak: ' + fisika.omegaFisika.toFixed(3) + ' rad/s');
@@ -295,7 +170,7 @@ function gambarHUD() {
         baris.push('Kecepatan: ' + v.toFixed(1) + ' m/s');
         baris.push('Laju putar: ' + kapal.w.toFixed(3) + ' rad/s');
         baris.push('Gaya dorong: ' + (Math.hypot(kapal.Fx, kapal.Fy) / 1e6).toFixed(2) + ' MN');
-        baris.push('Daya: ' + (kapal.pDem / 1e12).toFixed(3) + ' / ' + (kapal.pAv / 1e12).toFixed(2) + ' TW');
+        baris.push('Daya: ' + (kapal.pDem / 1e9).toFixed(2) + ' / ' + (kapal.pAv / 1e9).toFixed(1) + ' GW');
         baris.push('Pendorong aktif: ' + aktif + ' / ' + fisika.th.length);
         baris.push('Nozzle utama: ' + fisika.nzUtama.toFixed(0) + ' px, samping: ' + fisika.nzSamping.toFixed(0) + ' px');
         baris.push('Suara: ' + Math.round(kapal.volSfx * 100) + '%');
@@ -339,21 +214,6 @@ function gambarHUD() {
     ctx.restore();
 }
 
-function gambar() {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#07080d';
-    ctx.fillRect(0, 0, W, H);
-    gambarGrid();
-    gambarJalur();
-    gambarBayangan();
-    gambarKapal();
-    gambarPeluru();
-    gambarKilatan();
-    gambarBidikan();
-    gambarPenandaTepi();
-    if (panelAktif) gambarHUD();
-}
-
 // Panel diagnosa: default mati agar tidak menutupi kapal
 let panelAktif = false;
 const btnPanel = document.getElementById('btn-panel');
@@ -363,3 +223,16 @@ if (btnPanel) {
     perbarui();
 }
 
+
+// Layer di WebGL (kapal-gl.js): latar, grid, jalur, bayangan, kapal, meriam, peluru, kilatan.
+// Di atasnya Canvas 2D: tanda rem, bidikan, penanda tepi, dan HUD.
+function gambar() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    gambarGL();
+    const pratinjau = ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1;
+    if (fisika && !pratinjau && kapal.target && kapal.rute.length >= 2) gambarTandaRem();
+    gambarBidikan();
+    gambarPenandaTepi();
+    if (panelAktif) gambarHUD();
+}
