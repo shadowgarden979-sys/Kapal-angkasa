@@ -11,6 +11,8 @@ const glCanvas = document.getElementById('kanvas-gl');
 let gl = null, prog = null, uLokasiRes = null, bufGL = null;
 let progPeluru = null, uLokasiResPeluru = null;
 let glHilang = false;
+let skalaGL = 1;   // skala resolusi kanvas GL (tes: 1 atau 0,5). Ukuran layar tetap, buffer yang berubah.
+let peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0 };   // ms, frame terakhir
 let texCache = new WeakMap();
 let texPutih = null, texFbo = null, fbo = null, fboUkuran = [0, 0];
 
@@ -454,8 +456,10 @@ function tulisVertPeluru(k, x, y, u, v, L, hw, lw, lh) {
 function glPeluru() {
     peluruDigambar = 0;
     peluruUpload = 0;
-    if (peluru.length === 0) return;
+    if (peluru.length === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0 }; return; }
+    const tA = performance.now();
     flush();
+    const tB = performance.now();
     gl.useProgram(progPeluru);
     gl.uniform2f(uLokasiResPeluru, W, H);
     nBuf = 0;
@@ -500,6 +504,8 @@ function glPeluru() {
         }
     }
 
+    const tC = performance.now();
+    let tD = tC, tE = tC;
     if (k > 0) {
         const nFloat = k * 8;
         if (!peluruGpu || !gl.isBuffer(peluruGpu)) { peluruGpu = gl.createBuffer(); peluruGpuCap = 0; }
@@ -510,12 +516,15 @@ function glPeluru() {
             peluruGpuCap = peluruCpu.byteLength;
         }
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, peluruCpu.subarray(0, nFloat));
+        tD = performance.now();
         gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 32, 0);
         gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 8);
         gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
         gl.drawArrays(gl.TRIANGLES, 0, k);
         peluruUpload = nFloat * 4;
+        tE = performance.now();
     }
+    peluruWaktu = { flush: tB - tA, tulis: tC - tB, unggah: tD - tC, gambar: tE - tD };
 
     gl.useProgram(prog);
     curTex = null;
@@ -537,12 +546,13 @@ function glKilatan() {
 // Satu frame penuh di WebGL
 function gambarGL() {
     if (!gl || glHilang) return;
-    if (glCanvas.width !== W || glCanvas.height !== H) {
-        glCanvas.width = W;
-        glCanvas.height = H;
+    const GLW = Math.max(1, Math.round(W * skalaGL)), GLH = Math.max(1, Math.round(H * skalaGL));
+    if (glCanvas.width !== GLW || glCanvas.height !== GLH) {
+        glCanvas.width = GLW;
+        glCanvas.height = GLH;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, W, H);
+    gl.viewport(0, 0, GLW, GLH);
     gl.clearColor(7 / 255, 8 / 255, 13 / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(prog);
