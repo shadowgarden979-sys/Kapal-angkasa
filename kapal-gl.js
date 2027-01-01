@@ -62,6 +62,31 @@ void main() {
     gl_FragColor = vec4(sc * sp, sp) + jej * (1.0 - sp);
 }`;
 
+// Peluru instancing (WebGL2): satu instance per peluru, sudut quad dihitung di shader.
+// aSudut.x = 0 di kepala, 1 di ujung ekor jejak; aSudut.y = -1 atau 1 (samping).
+// aKepala = (hx, hy, ex, ey); aL = panjang jejak. uUkuran = (lw, lh, hw, bw).
+const VS_PELURU_INST = `
+attribute vec2 aSudut;
+attribute vec4 aKepala;
+attribute float aL;
+uniform vec2 uRes;
+uniform vec4 uUkuran;
+varying vec2 vUV;
+varying vec4 vCol;
+void main() {
+    float lw = uUkuran.x, lh = uUkuran.y, hw = uUkuran.z, bw = uUkuran.w;
+    float a0 = -lh * 0.5 - 1.0;
+    float a1 = max(aL, lh * 0.5) + 1.0;
+    float a = mix(a0, a1, aSudut.x);
+    float b = aSudut.y * bw;
+    vec2 e = aKepala.zw;
+    vec2 p = vec2(-e.y, e.x);
+    vec2 pos = aKepala.xy + e * a + p * b;
+    vUV = vec2(a, b);
+    vCol = vec4(aL, hw, lw, lh);
+    gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);
+}`;
+
 // ---------- Matriks 2D: [a, b, c, d, e, f], sama dengan canvas ----------
 const ID = [1, 0, 0, 1, 0, 0];
 function translasi(tx, ty) { return [1, 0, 0, 1, tx, ty]; }
@@ -134,6 +159,7 @@ function inisialisasiGL() {
     aturParameterTekstur(gl.NEAREST);
     fbo = null; texFbo = null; fboUkuran = [0, 0];
     texCache = new WeakMap();
+    siapkanPeluruInstancing();
 }
 
 function aturParameterTekstur(filter) {
@@ -458,7 +484,148 @@ function tulisVertPeluru(k, x, y, u, v, L, hw, lw, lh) {
     return k + 1;
 }
 
+// ---------- Peluru instancing (WebGL2) ----------
+let progPeluruInst = null, uLokasiResInst = null, uLokasiUkuranInst = null, bufSudut = null;
+// Per peluru: hx, hy, ex, ey, L (5 float). Dialokasi sekali, membesar bila perlu.
+let peluruInst = new Float32Array(5 * 4096);
+
+function pastikanKapasitasInst(nFloat) {
+    if (peluruInst.length >= nFloat) return;
+    let b = peluruInst.length;
+    while (b < nFloat) b *= 2;
+    peluruInst = new Float32Array(b);
+}
+
+// Program dan buffer sudut statis. Kalau gagal atau WebGL1, progPeluruInst tetap null dan jalur lama dipakai.
+function siapkanPeluruInstancing() {
+    progPeluruInst = null;
+    if (typeof gl.createVertexArray !== 'function' || typeof gl.vertexAttribDivisor !== 'function') return;
+    try {
+        const p = gl.createProgram();
+        gl.attachShader(p, buatShader(gl.VERTEX_SHADER, VS_PELURU_INST));
+        gl.attachShader(p, buatShader(gl.FRAGMENT_SHADER, FS_PELURU));
+        gl.bindAttribLocation(p, 0, 'aSudut');
+        gl.bindAttribLocation(p, 1, 'aKepala');
+        gl.bindAttribLocation(p, 2, 'aL');
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+        progPeluruInst = p;
+        uLokasiResInst = gl.getUniformLocation(p, 'uRes');
+        uLokasiUkuranInst = gl.getUniformLocation(p, 'uUkuran');
+        bufSudut = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, bufSudut);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 1, -1, 1, 1, 0, -1, 1, 1, 0, 1]), gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    } catch (err) {
+        console.warn('Instancing peluru dimatikan, memakai jalur lama:', err.message);
+        progPeluruInst = null;
+    }
+}
+
+// Satu slot ring: VAO berisi buffer sudut (statis) dan buffer instance (diisi tiap frame)
+function buatSlotInst() {
+    const vao = gl.createVertexArray();
+    const buf = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufSudut);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 20, 0);
+    gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 20, 16);
+    gl.vertexAttribDivisor(2, 1);
+    gl.bindVertexArray(null);
+    return { vao, buf, cap: 0 };
+}
+
+function glPeluruInst() {
+    peluruDigambar = 0;
+    peluruUpload = 0;
+    if (peluru.length === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 }; return; }
+    const tA = performance.now();
+    flush();
+    const tB = performance.now();
+    gl.useProgram(progPeluruInst);
+    gl.uniform2f(uLokasiResInst, W, H);
+    const tP = performance.now();
+    nBuf = 0;
+
+    const skala = kamera.s;
+    const lw = PELURU_LEBAR_M * skala;
+    const lh = PELURU_TINGGI_M * skala;
+    const hw = JEJAK_LEBAR_M * skala / 2;
+    const bw = Math.max(hw, lw / 2) + 1;
+
+    let n = 0;   // jumlah instance (peluru) yang digambar
+    if (lh >= 1) {
+        pastikanKapasitasInst(peluru.length * 5);
+        for (const b of peluru) {
+            const hx = sx(b.x), hy = sy(b.y);
+            const vsx = b.vx * kamera.s, vsy = b.vy * kamera.s;
+            const kec = Math.hypot(vsx, vsy);
+            const ex = kec > 1e-9 ? -vsx / kec : 0, ey = kec > 1e-9 ? -vsy / kec : 1;
+            const usia = Math.min(PELURU_UMUR - b.umur, JEJAK_DETIK);
+            const L = kec * Math.max(0, usia);
+            const m = bw + lh + 2;
+            const tx = hx + ex * L, ty = hy + ey * L;
+            if (Math.max(hx, tx) + m < 0 || Math.min(hx, tx) - m > W ||
+                Math.max(hy, ty) + m < 0 || Math.min(hy, ty) - m > H) continue;
+            peluruDigambar++;
+            const o = n * 5;
+            peluruInst[o] = hx; peluruInst[o + 1] = hy;
+            peluruInst[o + 2] = ex; peluruInst[o + 3] = ey;
+            peluruInst[o + 4] = L;
+            n++;
+        }
+    }
+
+    const tC = performance.now();
+    let tBnd = tC, tSub = tC, tAtr = tC;
+    if (n > 0) {
+        const nFloat = n * 5;
+        peluruRingIdx = (peluruRingIdx + 1) % PELURU_RING;
+        let slot = peluruRing[peluruRingIdx];
+        if (!slot) { slot = buatSlotInst(); peluruRing[peluruRingIdx] = slot; }
+        gl.bindVertexArray(slot.vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, slot.buf);
+        tBnd = performance.now();
+        if (slot.cap < peluruInst.byteLength) {
+            gl.bufferData(gl.ARRAY_BUFFER, peluruInst.byteLength, gl.DYNAMIC_DRAW);
+            slot.cap = peluruInst.byteLength;
+        }
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, peluruInst.subarray(0, nFloat));
+        tSub = performance.now();
+        gl.uniform4f(uLokasiUkuranInst, lw, lh, hw, bw);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n);
+        gl.bindVertexArray(null);
+        peluruUpload = nFloat * 4;
+        tAtr = performance.now();
+    }
+    peluruWaktu = {
+        flush: tB - tA,
+        tulis: tC - tP,
+        unggah: (tSub - tBnd) + (tBnd - tC),
+        gambar: tAtr - tSub,
+        prog: tP - tB,
+        bnd: tBnd - tC,
+        sub: tSub - tBnd,
+        atr: tAtr - tSub,
+    };
+
+    gl.useProgram(prog);
+    curTex = null;
+}
+
+// Pemilih jalur: instancing bila tersedia, jalur lama bila tidak
 function glPeluru() {
+    if (progPeluruInst) glPeluruInst();
+    else glPeluruLama();
+}
+
+function glPeluruLama() {
     peluruDigambar = 0;
     peluruUpload = 0;
     if (peluru.length === 0) { peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 }; return; }
