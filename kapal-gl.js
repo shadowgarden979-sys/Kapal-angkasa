@@ -429,48 +429,94 @@ function glKapal() {
 
 // Peluru: satu quad per peluru, dihitung di CPU dan diberi bentuk di shader
 let peluruDigambar = 0;
+// Buffer peluru: CPU dialokasikan sekali lalu dipakai ulang, GPU punya buffer sendiri
+let peluruCpu = new Float32Array(48 * 4096);   // 6 vertex x 8 float per peluru
+let peluruGpu = null, peluruGpuCap = 0;
+let peluruUpload = 0;   // byte yang diunggah frame terakhir (untuk panel)
+
+function pastikanKapasitasPeluru(nFloat) {
+    if (peluruCpu.length >= nFloat) return;
+    let b = peluruCpu.length;
+    while (b < nFloat) b *= 2;
+    peluruCpu = new Float32Array(b);
+}
+
+// Menulis satu vertex langsung ke buffer CPU. Mengembalikan indeks vertex berikutnya.
+function tulisVertPeluru(k, x, y, u, v, L, hw, lw, lh) {
+    const o = k * 8;
+    peluruCpu[o] = x; peluruCpu[o + 1] = y;
+    peluruCpu[o + 2] = u; peluruCpu[o + 3] = v;
+    peluruCpu[o + 4] = L; peluruCpu[o + 5] = hw;
+    peluruCpu[o + 6] = lw; peluruCpu[o + 7] = lh;
+    return k + 1;
+}
+
 function glPeluru() {
     peluruDigambar = 0;
+    peluruUpload = 0;
     if (peluru.length === 0) return;
     flush();
     gl.useProgram(progPeluru);
     gl.uniform2f(uLokasiResPeluru, W, H);
     nBuf = 0;
-    // Ukuran tetap dalam piksel layar, tidak mengikuti zoom
+
+    // Ukuran dalam meter dunia, diubah ke piksel layar dengan zoom (ukuran = meter x zoom)
     const skala = kamera.s;
     const lw = PELURU_LEBAR_M * skala;
     const lh = PELURU_TINGGI_M * skala;
     const hw = JEJAK_LEBAR_M * skala / 2;
     const bw = Math.max(hw, lw / 2) + 1;
-    for (const b of peluru) {
-        if (lh < 1) break;   // semua peluru memakai ukuran sama: kalau tidak kelihatan, tidak digambar
-        const hx = sx(b.x), hy = sy(b.y);
-        const vsx = b.vx * kamera.s, vsy = b.vy * kamera.s;
-        const kec = Math.hypot(vsx, vsy);
-        // e: arah dari kepala ke ekor; p: tegak lurus e
-        const ex = kec > 1e-9 ? -vsx / kec : 0, ey = kec > 1e-9 ? -vsy / kec : 1;
-        const px = -ey, py = ex;
-        const usia = Math.min(PELURU_UMUR - b.umur, JEJAK_DETIK);
-        const L = kec * Math.max(0, usia);
-        // Culling: peluru yang seluruh jejak dan spritenya di luar layar tidak digambar
-        const m = bw + lh + 2;
-        const tx = hx + ex * L, ty = hy + ey * L;
-        if (Math.max(hx, tx) + m < 0 || Math.min(hx, tx) - m > W ||
-            Math.max(hy, ty) + m < 0 || Math.min(hy, ty) - m > H) continue;
-        peluruDigambar++;
-        const a0 = -lh / 2 - 1, a1 = Math.max(L, lh / 2) + 1;
-        const c = [L, hw, lw, lh];
-        const ttk = (a, bb) => vert(hx + ex * a + px * bb, hy + ey * a + py * bb, a, bb, c);
-        segitiga(ttk(a0, -bw), ttk(a1, -bw), ttk(a1, bw));
-        segitiga(ttk(a0, -bw), ttk(a1, bw), ttk(a0, bw));
+
+    let k = 0;   // jumlah vertex yang sudah ditulis
+    if (lh >= 1) {   // semua peluru ukurannya sama: kalau tidak kelihatan, tidak digambar
+        pastikanKapasitasPeluru(peluru.length * 48);
+        for (const b of peluru) {
+            const hx = sx(b.x), hy = sy(b.y);
+            const vsx = b.vx * kamera.s, vsy = b.vy * kamera.s;
+            const kec = Math.hypot(vsx, vsy);
+            // e: arah dari kepala ke ekor; p: tegak lurus e
+            const ex = kec > 1e-9 ? -vsx / kec : 0, ey = kec > 1e-9 ? -vsy / kec : 1;
+            const px = -ey, py = ex;
+            const usia = Math.min(PELURU_UMUR - b.umur, JEJAK_DETIK);
+            const L = kec * Math.max(0, usia);
+            // Culling: peluru yang seluruh jejak dan spritenya di luar layar tidak digambar
+            const m = bw + lh + 2;
+            const tx = hx + ex * L, ty = hy + ey * L;
+            if (Math.max(hx, tx) + m < 0 || Math.min(hx, tx) - m > W ||
+                Math.max(hy, ty) + m < 0 || Math.min(hy, ty) - m > H) continue;
+            peluruDigambar++;
+
+            const a0 = -lh / 2 - 1, a1 = Math.max(L, lh / 2) + 1;
+            const ax0 = hx + ex * a0, ay0 = hy + ey * a0;
+            const ax1 = hx + ex * a1, ay1 = hy + ey * a1;
+            const dx = px * bw, dy = py * bw;
+            // Dua segitiga membentuk satu quad
+            k = tulisVertPeluru(k, ax0 - dx, ay0 - dy, a0, -bw, L, hw, lw, lh);
+            k = tulisVertPeluru(k, ax1 - dx, ay1 - dy, a1, -bw, L, hw, lw, lh);
+            k = tulisVertPeluru(k, ax1 + dx, ay1 + dy, a1, bw, L, hw, lw, lh);
+            k = tulisVertPeluru(k, ax0 - dx, ay0 - dy, a0, -bw, L, hw, lw, lh);
+            k = tulisVertPeluru(k, ax1 + dx, ay1 + dy, a1, bw, L, hw, lw, lh);
+            k = tulisVertPeluru(k, ax0 + dx, ay0 + dy, a0, bw, L, hw, lw, lh);
+        }
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, bufGL);
-    gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, nBuf), gl.STREAM_DRAW);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 32, 0);
-    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 8);
-    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
-    gl.drawArrays(gl.TRIANGLES, 0, nBuf / 8);
-    nBuf = 0;
+
+    if (k > 0) {
+        const nFloat = k * 8;
+        if (!peluruGpu || !gl.isBuffer(peluruGpu)) { peluruGpu = gl.createBuffer(); peluruGpuCap = 0; }
+        gl.bindBuffer(gl.ARRAY_BUFFER, peluruGpu);
+        // Buffer GPU hanya dibuat ulang saat kapasitas CPU bertambah, selebihnya cukup sub-data
+        if (peluruGpuCap < peluruCpu.byteLength) {
+            gl.bufferData(gl.ARRAY_BUFFER, peluruCpu.byteLength, gl.DYNAMIC_DRAW);
+            peluruGpuCap = peluruCpu.byteLength;
+        }
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, peluruCpu.subarray(0, nFloat));
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 32, 0);
+        gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 8);
+        gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
+        gl.drawArrays(gl.TRIANGLES, 0, k);
+        peluruUpload = nFloat * 4;
+    }
+
     gl.useProgram(prog);
     curTex = null;
 }
