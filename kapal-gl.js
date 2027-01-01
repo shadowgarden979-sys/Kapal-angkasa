@@ -565,7 +565,7 @@ function glPeluruInst() {
         for (const b of peluru) {
             const hx = sx(b.x), hy = sy(b.y);
             const vsx = b.vx * kamera.s, vsy = b.vy * kamera.s;
-            const kec = Math.hypot(vsx, vsy);
+            const kec = Math.sqrt(vsx * vsx + vsy * vsy);
             const ex = kec > 1e-9 ? -vsx / kec : 0, ey = kec > 1e-9 ? -vsy / kec : 1;
             const usia = Math.min(PELURU_UMUR - b.umur, JEJAK_DETIK);
             const L = kec * Math.max(0, usia);
@@ -650,7 +650,7 @@ function glPeluruLama() {
         for (const b of peluru) {
             const hx = sx(b.x), hy = sy(b.y);
             const vsx = b.vx * kamera.s, vsy = b.vy * kamera.s;
-            const kec = Math.hypot(vsx, vsy);
+            const kec = Math.sqrt(vsx * vsx + vsy * vsy);
             // e: arah dari kepala ke ekor; p: tegak lurus e
             const ex = kec > 1e-9 ? -vsx / kec : 0, ey = kec > 1e-9 ? -vsy / kec : 1;
             const px = -ey, py = ex;
