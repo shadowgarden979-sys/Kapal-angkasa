@@ -298,6 +298,7 @@ muatAset().then(() => {
     ].filter(Boolean).join('; ');
     ambilDataSfx();
     tampilPesan(galatApi || 'Tekan Pilih Kapal');
+    if (typeof pemanasanGL === 'function') pemanasanGL();
     requestAnimationFrame(loop);
 }).catch(err => {
     tampilPesan('Gagal memuat aset: ' + err.message);
