@@ -16,6 +16,14 @@ let peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, s
 let texCache = new WeakMap();
 // Diagnostik: waktu pekerjaan saat startup dan saat pertama kali dipakai (dibaca panel di tes7)
 window.diagStartup = [];
+let frameDiag = 0;   // jumlah frame yang sudah digambar (diagnostik hanya untuk 3 frame pertama)
+// Mengukur satu lapisan gambar. Hanya untuk 3 frame pertama, setelah itu tidak ada biaya tambahan.
+function ukurLapisan(nama, fn) {
+    if (frameDiag >= 3) return fn();
+    const t = performance.now();
+    fn();
+    catatDiag('lapisan ' + nama, performance.now() - t, 'frame ' + frameDiag);
+}
 function catatDiag(nama, ms, info) { window.diagStartup.push({ nama, ms, t: performance.now(), info: info || '' }); }
 let texPutih = null, texFbo = null, fbo = null, fboUkuran = [0, 0];
 
@@ -224,7 +232,9 @@ function flush() {
     gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 32, 8);
     gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
     gl.bindTexture(gl.TEXTURE_2D, curTex);
+    const tDraw = frameDiag < 3 ? performance.now() : 0;
     gl.drawArrays(gl.TRIANGLES, 0, nBuf / 8);
+    if (frameDiag < 3) catatDiag('drawArrays', performance.now() - tDraw, 'frame ' + frameDiag + ' n ' + (nBuf / 8));
     nBuf = 0;
 }
 
@@ -754,15 +764,16 @@ function gambarGL() {
     nBuf = 0;
     curTex = null;
 
-    glGrid();
-    glJalur();
+    ukurLapisan('grid', glGrid);
+    ukurLapisan('jalur', glJalur);
     if (fisika) {
-        glBayangan();
-        glKapal();
+        ukurLapisan('bayangan', glBayangan);
+        ukurLapisan('kapal', glKapal);
     }
-    glPeluru();
-    glKilatan();
+    ukurLapisan('peluru', glPeluru);
+    ukurLapisan('kilatan', glKilatan);
     flush();
+    frameDiag++;
 }
 
 // ---------- Konteks hilang dan kembali ----------
@@ -780,3 +791,6 @@ try {
     // Pesan ditampilkan setelah aset dimuat (tampilPesan belum tentu siap saat skrip ini dimuat)
     window.addEventListener('load', () => tampilPesan('Tidak bisa memulai WebGL: ' + err.message));
 }
+
+// Diagnostik: catat saat tab disembunyikan atau dimunculkan lagi
+document.addEventListener('visibilitychange', () => catatDiag('tab ' + document.visibilityState, 0, ''));
