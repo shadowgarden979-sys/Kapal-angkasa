@@ -114,7 +114,7 @@ window.ukurUkuranKapal = function () {
 // kapal-stres.js | TES STRES PELURU (salinan uji, bukan bagian game)
 // Cara pakai: muat satu kapal lewat "Pilih Kapal", lalu tekan +1000 / +5000 / +20000.
 // Bekukan: membekukan seluruh layar sampai ditekan lagi (Lanjut).
-// Salin: menyalin riwayat 30 baris (tidak ditampilkan di layar).
+// Salin: menyalin seluruh riwayat (maks 150 baris, tidak ditampilkan di layar).
 
 (function () {
     // Bungkus updatePeluru juga (kapal-ukur belum memasukkannya)
@@ -209,7 +209,7 @@ window.ukurUkuranKapal = function () {
     }
 
     // ----- Pengukuran -----
-    const RIWAYAT_MAKS = 30;      // baris riwayat, satu per detik
+    const RIWAYAT_MAKS = 150;     // baris riwayat, satu per detik (150 = 2,5 menit)
     const RING_DT = 300;          // frame untuk persentil dt (sekitar 5 detik)
     const BATAS_JANK = 33.4;      // ms: di atas ini dihitung sebagai frame lambat
     const riwayat = [];
@@ -270,7 +270,9 @@ window.ukurUkuranKapal = function () {
             sFl = sTl = sUn = sGb = 0; sPr = sBn = sSb = sAt = 0; nFrame = 0;
 
             blokDetik = performance.now() - tBlok;
-            const jam = new Date().toTimeString().slice(0, 8);
+            // Waktu sejak laman dibuka (bukan jam dinding), format mm:ss
+            const detikLaman = Math.floor(performance.now() / 1000);
+            const jam = String(Math.floor(detikLaman / 60)).padStart(2, '0') + ':' + String(detikLaman % 60).padStart(2, '0');
             riwayat.unshift(
                 `${jam} FPS${fps} dt${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} ` +
                 `jk${jkDetik} JS${js.toFixed(1)} glP${gp.toFixed(1)} upl${(peluruUpload / 1048576).toFixed(2)}MB ` +
