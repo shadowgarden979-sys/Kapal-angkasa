@@ -210,14 +210,16 @@ window.ukurUkuranKapal = function () {
 
     // ----- Pengukuran -----
     const RIWAYAT_MAKS = 150;     // baris riwayat, satu per detik (150 = 2,5 menit)
-    const RING_DT = 300;          // frame untuk persentil dt (sekitar 5 detik)
-    const BATAS_JANK = 33.4;      // ms: di atas ini dihitung sebagai frame lambat
+    const DT_PER_DETIK = 256;     // kapasitas frame per detik (cukup untuk 120 Hz)
+    const BATAS_JANK = 33.4;      // ms: di atas ini dihitung sebagai frame lambat (di bawah 30 FPS)
+    const BATAS_40FPS = 25;       // ms: di atas ini frame lebih lambat dari 40 FPS
     const riwayat = [];
-    const ringDt = new Float32Array(RING_DT);
-    let nDt = 0, iDt = 0;
+    const dtDetik = new Float32Array(DT_PER_DETIK);   // dt frame dalam satu detik saja
+    let nDtDetik = 0;
     let frame = 0, fpsMulai = performance.now(), fps = 0;
     let lastNow = null, jk = 0, jkDetik = 0;
     let pct = [0, 0, 0];
+    let dtMaks = 0, lambat40 = 0;
     let js = 0, gp = 0, gpMaks = 0, up = 0;
     let sFl = 0, sTl = 0, sUn = 0, sGb = 0, nFrame = 0;   // jumlah per tahap, satu detik
     let rFl = 0, rTl = 0, rUn = 0, rGb = 0;               // rata-rata satu detik terakhir
@@ -227,10 +229,11 @@ window.ukurUkuranKapal = function () {
     let blokDetik = 0, tPanel = 0;
     let diagIdx = 0;   // diagnostik startup dari kapal-gl.js, dimasukkan ke riwayat   // ms: blok panel per detik, dan penulisan teks panel (frame terakhir)
 
-    function persentil(p) {
-        if (nDt === 0) return 0;
-        const a = Array.from(ringDt.subarray(0, nDt)).sort((x, y) => x - y);
-        return a[Math.floor(p * (a.length - 1))];
+    // Persentil dari frame dalam satu detik (tidak bergulir ke detik berikutnya)
+    function persentilDetik(p) {
+        if (nDtDetik === 0) return 0;
+        const a = dtDetik.slice(0, nDtDetik).sort();
+        return a[Math.floor(p * (nDtDetik - 1))];
     }
 
     function tick(now) {
@@ -242,9 +245,7 @@ window.ukurUkuranKapal = function () {
             const dt = now - lastNow;
             // Jeda panjang (misalnya sesudah dibekukan) tidak ikut dihitung
             if (dt < 200) {
-                ringDt[iDt] = dt;
-                iDt = (iDt + 1) % RING_DT;
-                if (nDt < RING_DT) nDt++;
+                if (nDtDetik < DT_PER_DETIK) dtDetik[nDtDetik++] = dt;
                 if (dt > BATAS_JANK) jk++;
             }
         }
@@ -264,7 +265,13 @@ window.ukurUkuranKapal = function () {
             snap = ukurSnapshot();
             ukurReset();
 
-            pct = [persentil(0.5), persentil(0.95), persentil(0.99)];
+            pct = [persentilDetik(0.5), persentilDetik(0.95), persentilDetik(0.99)];
+            dtMaks = 0; lambat40 = 0;
+            for (let i = 0; i < nDtDetik; i++) {
+                if (dtDetik[i] > dtMaks) dtMaks = dtDetik[i];
+                if (dtDetik[i] > BATAS_40FPS) lambat40++;
+            }
+            nDtDetik = 0;
             js = snap.gambar ? snap.gambar.rata : 0;
             gp = snap.glPeluru ? snap.glPeluru.rata : 0;
             gpMaks = snap.glPeluru ? snap.glPeluru.max : 0;
@@ -282,6 +289,7 @@ window.ukurUkuranKapal = function () {
             const jam = String(Math.floor(detikLaman / 60)).padStart(2, '0') + ':' + String(detikLaman % 60).padStart(2, '0');
             riwayat.unshift(
                 `${jam} FPS${fps} dt${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} ` +
+                `mks${dtMaks.toFixed(1)} >25ms${lambat40} ` +
                 `jk${jkDetik} JS${js.toFixed(1)} glP${gp.toFixed(1)} upl${(peluruUpload / 1048576).toFixed(2)}MB ` +
                 `tgl${peluruDigambar}/${jumlahPeluru} ` +
                 `flu${rFl.toFixed(1)} tul${rTl.toFixed(1)} unh${rUn.toFixed(1)} gbr${rGb.toFixed(1)} ` +
