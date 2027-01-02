@@ -14,6 +14,9 @@ let glHilang = false;
 let skalaGL = 1;   // skala resolusi kanvas GL (tes: 1 atau 0,5). Ukuran layar tetap, buffer yang berubah.
 let peluruWaktu = { flush: 0, tulis: 0, unggah: 0, gambar: 0, prog: 0, bnd: 0, sub: 0, atr: 0 };   // ms, frame terakhir
 let texCache = new WeakMap();
+// Diagnostik: waktu pekerjaan saat startup dan saat pertama kali dipakai (dibaca panel di tes7)
+window.diagStartup = [];
+function catatDiag(nama, ms, info) { window.diagStartup.push({ nama, ms, t: performance.now(), info: info || '' }); }
 let texPutih = null, texFbo = null, fbo = null, fboUkuran = [0, 0];
 
 const VS = `
@@ -115,6 +118,7 @@ function buatShader(tipe, sumber) {
 }
 
 function inisialisasiGL() {
+    const tDiag0 = performance.now();
     gl = glCanvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: true })
         || glCanvas.getContext('webgl', { alpha: false, antialias: false, premultipliedAlpha: true });
     if (!gl) throw new Error('WebGL tidak tersedia di browser ini');
@@ -160,6 +164,7 @@ function inisialisasiGL() {
     fbo = null; texFbo = null; fboUkuran = [0, 0];
     texCache = new WeakMap();
     siapkanPeluruInstancing();
+    catatDiag('inisialisasiGL', performance.now() - tDiag0, '');
 }
 
 function aturParameterTekstur(filter) {
@@ -177,7 +182,9 @@ function teksturUntuk(sumber, linear) {
     t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
     aturParameterTekstur(linear ? gl.LINEAR : gl.NEAREST);
+    const tTex = performance.now();
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sumber);
+    catatDiag('texImage2D', performance.now() - tTex, (sumber.width || 0) + 'x' + (sumber.height || 0) + (sumber.src ? ' ' + sumber.src.split('/').pop() : ''));
     texCache.set(sumber, t);
     return t;
 }
@@ -330,6 +337,7 @@ function glJalur() {
 let atlasKomp = null, atlasCanvas = null, atlasPeta = null;
 function pastikanAtlas() {
     if (atlasKomp === comps && atlasCanvas) return;
+    const tAtlas = performance.now();
     const peta = new Map(), daftar = [];
     let lebarMaks = 2048;
     for (const c of comps) {
@@ -354,6 +362,7 @@ function pastikanAtlas() {
     atlasCanvas = cnv;
     atlasPeta = peta;
     atlasKomp = comps;
+    catatDiag('pastikanAtlas', performance.now() - tAtlas, atlasCanvas.width + 'x' + atlasCanvas.height + ' sel ' + daftar.length);
 }
 
 // Meriam: rumah dan tiga laras, di dalam bingkai kapal
