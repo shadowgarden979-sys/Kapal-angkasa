@@ -587,7 +587,7 @@ function glPeluruInst() {
                         const kec = pKEC[i] * kamera.s;
             const ex = pEX[i], ey = pEY[i];
             const usia = Math.min(PELURU_UMUR - pUmur[i], JEJAK_DETIK);
-            const L = kec * Math.max(0, usia);
+            const L = window.jejakMati ? 0 : kec * Math.max(0, usia);   // saklar diagnosis
             const m = bw + lh + 2;
             const tx = hx + ex * L, ty = hy + ey * L;
             if (Math.max(hx, tx) + m < 0 || Math.min(hx, tx) - m > W ||
@@ -673,7 +673,7 @@ function glPeluruLama() {
             const ex = pEX[i], ey = pEY[i];
             const px = -ey, py = ex;
             const usia = Math.min(PELURU_UMUR - pUmur[i], JEJAK_DETIK);
-            const L = kec * Math.max(0, usia);
+            const L = window.jejakMati ? 0 : kec * Math.max(0, usia);   // saklar diagnosis
             // Culling: peluru yang seluruh jejak dan spritenya di luar layar tidak digambar
             const m = bw + lh + 2;
             const tx = hx + ex * L, ty = hy + ey * L;
@@ -791,7 +791,7 @@ function gambarGL() {
     nBuf = 0;
     curTex = null;
 
-    ukurLapisan('grid', glGrid);
+    if (!window.gridMati) ukurLapisan('grid', glGrid);   // saklar diagnosis
     ukurLapisan('jalur', glJalur);
     if (fisika) {
         ukurLapisan('bayangan', glBayangan);
