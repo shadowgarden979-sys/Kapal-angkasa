@@ -224,6 +224,7 @@ window.ukurUkuranKapal = function () {
     let sPr = 0, sBn = 0, sSb = 0, sAt = 0;
     let rPr = 0, rBn = 0, rSb = 0, rAt = 0;
     let snap = {};
+    let blokDetik = 0, tPanel = 0;   // ms: blok panel per detik, dan penulisan teks panel (frame terakhir)
 
     function persentil(p) {
         if (nDt === 0) return 0;
@@ -248,6 +249,7 @@ window.ukurUkuranKapal = function () {
         }
         lastNow = now;
 
+        const tBlok = performance.now();
         if (now - fpsMulai >= 1000) {
             fps = frame;
             frame = 0;
@@ -267,23 +269,26 @@ window.ukurUkuranKapal = function () {
             rPr = sPr / n; rBn = sBn / n; rSb = sSb / n; rAt = sAt / n;
             sFl = sTl = sUn = sGb = 0; sPr = sBn = sSb = sAt = 0; nFrame = 0;
 
+            blokDetik = performance.now() - tBlok;
             const jam = new Date().toTimeString().slice(0, 8);
             riwayat.unshift(
                 `${jam} FPS${fps} dt${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} ` +
                 `jk${jkDetik} JS${js.toFixed(1)} glP${gp.toFixed(1)} upl${(peluruUpload / 1048576).toFixed(2)}MB ` +
                 `tgl${peluruDigambar}/${jumlahPeluru} ` +
                 `flu${rFl.toFixed(1)} tul${rTl.toFixed(1)} unh${rUn.toFixed(1)} gbr${rGb.toFixed(1)} ` +
-                `prg${rPr.toFixed(1)} bnd${rBn.toFixed(1)} sub${rSb.toFixed(1)} atr${rAt.toFixed(1)} res${skalaGL}`
+                `prg${rPr.toFixed(1)} bnd${rBn.toFixed(1)} sub${rSb.toFixed(1)} atr${rAt.toFixed(1)} res${skalaGL} pnl${blokDetik.toFixed(2)} txt${tPanel.toFixed(2)}`
             );
             if (riwayat.length > RIWAYAT_MAKS) riwayat.length = RIWAYAT_MAKS;
         }
 
         const uk = fisika ? ukurUkuranKapal() : { sel: 0, bagian: 0 };
         const heap = performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(0) + 'MB' : 'n/a';
+        const tTeks = performance.now();
         panel.textContent =
             `FPS ${fps} | dt ${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} | jk ${jkDetik} | JS/f ${js.toFixed(1)} | glP ${gp.toFixed(1)} mak ${gpMaks.toFixed(1)} | updP ${up.toFixed(1)}\n` +
             `upl ${(peluruUpload / 1048576).toFixed(2)}MB | tgl ${peluruDigambar}/${jumlahPeluru} | flu ${rFl.toFixed(1)} tul ${rTl.toFixed(1)} unh ${rUn.toFixed(1)} gbr ${rGb.toFixed(1)} | res ${skalaGL}x\n` +
             `prg ${rPr.toFixed(1)} | bnd ${rBn.toFixed(1)} | sub ${rSb.toFixed(1)} | atr ${rAt.toFixed(1)} | kapal ${uk.bagian}b ${uk.sel}s | GPU n/a | heap ${heap}`;
+        tPanel = performance.now() - tTeks;
 
         requestAnimationFrame(tick);
     }
