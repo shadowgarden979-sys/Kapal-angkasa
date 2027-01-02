@@ -316,7 +316,8 @@ function jalurGL(list, rgb) {
     const opak = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1];
 
     flush();
-    pastikanFBO();
+    if (!fbo) { const tFbo = performance.now(); pastikanFBO(); catatDiag('buat FBO jalur', performance.now() - tFbo, W + 'x' + H); }
+    else pastikanFBO();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, W, H);
     gl.clearColor(0, 0, 0, 0);
@@ -752,13 +753,17 @@ function gambarGL() {
     if (!gl || glHilang) return;
     const GLW = Math.max(1, Math.round(W * skalaGL)), GLH = Math.max(1, Math.round(H * skalaGL));
     if (glCanvas.width !== GLW || glCanvas.height !== GLH) {
+        const tResize = performance.now();
         glCanvas.width = GLW;
         glCanvas.height = GLH;
+        if (frameDiag < 3) catatDiag('resize kanvas GL', performance.now() - tResize, GLW + 'x' + GLH + ' frame ' + frameDiag);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, GLW, GLH);
     gl.clearColor(7 / 255, 8 / 255, 13 / 255, 1);
+    const tClr = performance.now();
     gl.clear(gl.COLOR_BUFFER_BIT);
+    if (frameDiag < 3) catatDiag('clear GL', performance.now() - tClr, 'frame ' + frameDiag);
     gl.useProgram(prog);
     gl.uniform2f(uLokasiRes, W, H);
     nBuf = 0;
@@ -772,7 +777,9 @@ function gambarGL() {
     }
     ukurLapisan('peluru', glPeluru);
     ukurLapisan('kilatan', glKilatan);
+    const tFlushAkhir = frameDiag < 3 ? performance.now() : 0;
     flush();
+    if (frameDiag < 3) catatDiag('flush akhir GL', performance.now() - tFlushAkhir, 'frame ' + frameDiag);
     frameDiag++;
 }
 
