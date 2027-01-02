@@ -27,7 +27,7 @@ function besarkanArray(a, n) {
 }
 
 // Semua array punya panjang yang sama. Kapasitas dinaikkan dua kali lipat bila perlu.
-function pastikanKapasitasPeluru(n) {
+function pastikanKapasitasStatePeluru(n) {
     if (pX.length >= n) return;
     let b = pX.length;
     while (b < n) b *= 2;
@@ -38,7 +38,7 @@ function pastikanKapasitasPeluru(n) {
 }
 
 function tambahPeluru(x, y, vx, vy) {
-    if (jumlahPeluru >= pX.length) pastikanKapasitasPeluru(jumlahPeluru + 1);
+    if (jumlahPeluru >= pX.length) pastikanKapasitasStatePeluru(jumlahPeluru + 1);
     const i = jumlahPeluru++;
     const kec = Math.sqrt(vx * vx + vy * vy);
     pX[i] = x; pY[i] = y;
