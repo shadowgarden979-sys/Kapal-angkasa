@@ -224,7 +224,8 @@ window.ukurUkuranKapal = function () {
     let sPr = 0, sBn = 0, sSb = 0, sAt = 0;
     let rPr = 0, rBn = 0, rSb = 0, rAt = 0;
     let snap = {};
-    let blokDetik = 0, tPanel = 0;   // ms: blok panel per detik, dan penulisan teks panel (frame terakhir)
+    let blokDetik = 0, tPanel = 0;
+    let diagIdx = 0;   // diagnostik startup dari kapal-gl.js, dimasukkan ke riwayat   // ms: blok panel per detik, dan penulisan teks panel (frame terakhir)
 
     function persentil(p) {
         if (nDt === 0) return 0;
@@ -249,6 +250,12 @@ window.ukurUkuranKapal = function () {
         }
         lastNow = now;
 
+        if (window.diagStartup) {
+            while (diagIdx < window.diagStartup.length) {
+                const d = window.diagStartup[diagIdx++];
+                riwayat.unshift(`DIAG t${(d.t / 1000).toFixed(2)}s ${d.nama} ${d.ms.toFixed(1)}ms ${d.info}`);
+            }
+        }
         const tBlok = performance.now();
         if (now - fpsMulai >= 1000) {
             fps = frame;
