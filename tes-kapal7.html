@@ -40,8 +40,8 @@ button{font:13px monospace;color:#fde68a;background:rgba(0,0,0,0.7);border:2px s
 <script src="kapal-meriam.js?v=1"></script>
 <script src="kapal-pita.js?v=1"></script>
 <script src="kapal-kendali.js?v=1"></script>
-<script src="kapal-tampil.js?v=1"></script>
-<script src="kapal-gl.js?v=2"></script>
+<script src="kapal-tampil.js?v=2"></script>
+<script src="kapal-gl.js?v=3"></script>
 <script src="kapal-suara.js?v=1"></script>
 <script src="kapal-ui.js?v=1"></script>
 <script>
@@ -69,6 +69,7 @@ window.bekuKan = false;
         'langkah', 'updateMeriam', 'gambar', 'gambarGL', 'glJalur',
         'glBayangan', 'glKapal', 'glPeluru', 'glKilatan',
         'gambarBidikan', 'gambarPenandaTepi', 'gambarHUD',    // per frame
+        'loop',                                                // seluruh kerja JS satu frame
         'glGrid', 'glBayangan', 'glKapal', 'glKilatan'
     ];
     for (const n of NAMA) {
@@ -153,6 +154,24 @@ window.ukurUkuranKapal = function () {
         skalaGL = skalaGL === 1 ? 0.5 : 1;
         tombolRes.textContent = 'Res ' + skalaGL + 'x';
     });
+    // Saklar diagnosis (bawaan: semua on). Hanya untuk mencari sumber beban, bukan fitur game.
+    window.jejakMati = false;
+    window.gridMati = false;
+    window.lapis2DMati = false;
+    const saklar = (nama, kunci, sesudah) => {
+        const b = tombol(nama + ' on', () => {
+            window[kunci] = !window[kunci];
+            b.textContent = nama + (window[kunci] ? ' off' : ' on');
+            if (sesudah) sesudah(window[kunci]);
+        });
+    };
+    saklar('Jejak', 'jejakMati');
+    saklar('Grid', 'gridMati');
+    // opacity 0: lapisan 2D tidak tampil, tetapi kontrol sentuh pada kanvas tetap aktif
+    saklar('2D', 'lapis2DMati', mati => {
+        if (mati) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); }
+        canvas.style.opacity = mati ? '0' : '1';
+    });
     document.body.appendChild(bar);
 
     // Panel ringkas di kiri atas. Riwayat tidak ditampilkan, hanya disalin lewat tombol Salin.
@@ -220,6 +239,7 @@ window.ukurUkuranKapal = function () {
     let lastNow = null, jk = 0, jkDetik = 0;
     let pct = [0, 0, 0];
     let dtMaks = 0, lambat40 = 0;
+    let fis = 0, mer = 0, updP = 0, lpRata = 0, lpMaks = 0;   // ms per frame
     let js = 0, gp = 0, gpMaks = 0, up = 0;
     let sFl = 0, sTl = 0, sUn = 0, sGb = 0, nFrame = 0;   // jumlah per tahap, satu detik
     let rFl = 0, rTl = 0, rUn = 0, rGb = 0;               // rata-rata satu detik terakhir
@@ -276,6 +296,12 @@ window.ukurUkuranKapal = function () {
             gp = snap.glPeluru ? snap.glPeluru.rata : 0;
             gpMaks = snap.glPeluru ? snap.glPeluru.max : 0;
             up = snap.updatePeluru ? snap.updatePeluru.rata : 0;
+            const nLoop = snap.loop ? snap.loop.n : 0;
+            fis = nLoop && snap.langkah ? snap.langkah.total / nLoop : 0;   // langkah dipanggil beberapa kali per frame
+            mer = snap.updateMeriam ? snap.updateMeriam.rata : 0;           // sudah termasuk updatePeluru
+            updP = up;
+            lpRata = snap.loop ? snap.loop.rata : 0;
+            lpMaks = snap.loop ? snap.loop.max : 0;
             jkDetik = jk;
             jk = 0;
             const n = Math.max(1, nFrame);
@@ -290,6 +316,8 @@ window.ukurUkuranKapal = function () {
             riwayat.unshift(
                 `${jam} FPS${fps} dt${pct[0].toFixed(1)}/${pct[1].toFixed(1)}/${pct[2].toFixed(1)} ` +
                 `mks${dtMaks.toFixed(1)} >25ms${lambat40} ` +
+                `sk:J${window.jejakMati ? 0 : 1}G${window.gridMati ? 0 : 1}D${window.lapis2DMati ? 0 : 1} ` +
+                `lp${lpRata.toFixed(1)}/${lpMaks.toFixed(1)} fis${fis.toFixed(1)} mer${mer.toFixed(1)} upd${updP.toFixed(1)} ` +
                 `jk${jkDetik} JS${js.toFixed(1)} glP${gp.toFixed(1)} upl${(peluruUpload / 1048576).toFixed(2)}MB ` +
                 `tgl${peluruDigambar}/${jumlahPeluru} ` +
                 `flu${rFl.toFixed(1)} tul${rTl.toFixed(1)} unh${rUn.toFixed(1)} gbr${rGb.toFixed(1)} ` +
