@@ -235,6 +235,8 @@ function ukurBagian2D(nama, fn) {
     catatDiag('2D ' + nama, performance.now() - t, 'frame ' + frameDiag2D);
 }
 function gambar() {
+    // Saklar diagnosis: kanvas 2D tidak digambar sama sekali, hanya WebGL
+    if (window.lapis2DMati) { ukurBagian2D('GL', gambarGL); frameDiag2D++; return; }
     ukurBagian2D('bersih', () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); });
     ukurBagian2D('GL', gambarGL);
     const pratinjau = ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1;
