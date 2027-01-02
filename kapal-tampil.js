@@ -226,13 +226,21 @@ if (btnPanel) {
 
 // Layer di WebGL (kapal-gl.js): latar, grid, jalur, bayangan, kapal, meriam, peluru, kilatan.
 // Di atasnya Canvas 2D: tanda rem, bidikan, penanda tepi, dan HUD.
+// Diagnostik: mengukur tiap bagian gambar untuk 3 frame pertama (catatDiag ada di kapal-gl.js)
+let frameDiag2D = 0;
+function ukurBagian2D(nama, fn) {
+    if (frameDiag2D >= 3) return fn();
+    const t = performance.now();
+    fn();
+    catatDiag('2D ' + nama, performance.now() - t, 'frame ' + frameDiag2D);
+}
 function gambar() {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    gambarGL();
+    ukurBagian2D('bersih', () => { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); });
+    ukurBagian2D('GL', gambarGL);
     const pratinjau = ptr && (ptr.aksi === 'rute' || ptr.aksi === 'sambung') && draftPts.length > 1;
-    if (fisika && !pratinjau && kapal.target && kapal.rute.length >= 2) gambarTandaRem();
-    gambarBidikan();
-    gambarPenandaTepi();
-    if (panelAktif) gambarHUD();
+    if (fisika && !pratinjau && kapal.target && kapal.rute.length >= 2) ukurBagian2D('tanda rem', gambarTandaRem);
+    ukurBagian2D('bidikan', gambarBidikan);
+    ukurBagian2D('penanda tepi', gambarPenandaTepi);
+    if (panelAktif) ukurBagian2D('HUD', gambarHUD);
+    frameDiag2D++;
 }
