@@ -748,6 +748,28 @@ function glKilatan() {
     }
 }
 
+// Pemanasan sebelum loop pertama: ukuran kanvas GL, clear, dan unggah tekstur sprite (gbr).
+// Sprite kilatan (gbrKilatan) tidak disentuh karena dipakai dengan filter linear.
+function pemanasanGL() {
+    if (!gl || glHilang) return;
+    const tPem = performance.now();
+    const GLW = Math.max(1, Math.round(W * skalaGL)), GLH = Math.max(1, Math.round(H * skalaGL));
+    if (glCanvas.width !== GLW || glCanvas.height !== GLH) {
+        glCanvas.width = GLW;
+        glCanvas.height = GLH;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, GLW, GLH);
+    gl.clearColor(7 / 255, 8 / 255, 13 / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    for (const k of Object.keys(gbr)) {
+        const im = gbr[k];
+        if (im && im.complete && im.naturalWidth > 0) teksturUntuk(im, false);
+    }
+    if (typeof comps !== 'undefined' && comps && comps.length) { pastikanAtlas(); teksturUntuk(atlasCanvas, false); }
+    catatDiag('pemanasan GL', performance.now() - tPem, GLW + 'x' + GLH);
+}
+
 // Satu frame penuh di WebGL
 function gambarGL() {
     if (!gl || glHilang) return;
